@@ -138,6 +138,7 @@ pub const SCENES: &[Scene] = &[
     ("flow-tickets", flows::scenes::tickets),
     ("flow-spec", flows::scenes::spec),
     ("flow-board", flows::board_scene::board),
+    ("flow-review", flows::review_scene::review),
 ];
 
 fn unsupported_version() -> Problem {

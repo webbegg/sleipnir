@@ -14,6 +14,8 @@ path = "src/main.rs"
 sleipnir-blocks = { path = "../../crates/sleipnir-blocks" }
 # The session view (S5).
 sleipnir-chat = { path = "../../crates/sleipnir-chat" }
+# The review screen's diff and its line comments (S11).
+sleipnir-editor = { path = "../../crates/sleipnir-editor" }
 sleipnir-kernel = { path = "../../crates/sleipnir-kernel" }
 sleipnir-settings = { path = "../../crates/sleipnir-settings" }
 sleipnir-shell = { path = "../../crates/sleipnir-shell" }

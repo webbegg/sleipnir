@@ -24,6 +24,7 @@ use crate::flow::triage::{self, Kind, Next};
 use crate::flow::{store, watch};
 use crate::flows::apply::{Field, Handoff, How, Msg, Opened, Started, apply, handoff as gate};
 use crate::flows::build::ticket_handoff;
+use crate::flows::review;
 use crate::flows::{Action, Flows, Key, Request, Screen, flow_of};
 use crate::session::saved::{Phase, SessionRecord};
 use crate::session::{RunState, Sessions, prompt};
@@ -169,10 +170,26 @@ impl Link {
         for action in std::mem::take(&mut flows.actions) {
             let board = match action {
                 Action::StartBuild(key) => BoardAction::StartBuild(key),
+                // After Build (S11), "Use new base" re-records the sha and goes on from where the
+                // flow stands.
+                Action::UseNewBase(key) if flow_of(&sessions.saved, &key).is_some_and(|f| review::phase_role(f.phase).is_some()) => {
+                    saved |= self.review_action(sessions, flows, Action::UseNewBase(key), settings, skills_dir);
+                    continue;
+                }
                 Action::UseNewBase(key) => BoardAction::UseNewBase(key),
+                action @ (Action::SendToFix(_) | Action::RunRetro(_) | Action::RetryFlow(_)) => {
+                    saved |= self.review_action(sessions, flows, action, settings, skills_dir);
+                    continue;
+                }
+                Action::RetryTicket(key, ticket) => match self.retry_fix_without_session(sessions, flows, &key, &ticket, settings, skills_dir) {
+                    Some(changed) => {
+                        saved |= changed;
+                        continue;
+                    }
+                    None => BoardAction::RetryTicket(key, ticket),
+                },
                 Action::CleanUp(key) => BoardAction::CleanUp(key),
                 Action::Resolve(key, ticket) => BoardAction::Resolve(key, ticket),
-                Action::RetryTicket(key, ticket) => BoardAction::RetryTicket(key, ticket),
                 other => {
                     self.flow_action(flows, &plan, other);
                     continue;
@@ -213,7 +230,14 @@ impl Link {
                 }
             }
             Action::Find(project) => self.scan(vec![project]),
-            Action::StartBuild(_) | Action::UseNewBase(_) | Action::CleanUp(_) | Action::Resolve(..) | Action::RetryTicket(..) => {}
+            Action::StartBuild(_)
+            | Action::UseNewBase(_)
+            | Action::CleanUp(_)
+            | Action::Resolve(..)
+            | Action::RetryTicket(..)
+            | Action::SendToFix(_)
+            | Action::RunRetro(_)
+            | Action::RetryFlow(_) => {}
         }
     }
 
@@ -247,9 +271,14 @@ impl Link {
         let plan = Plan::new(settings, skills_dir);
         let mut saved = false;
         for (session, state) in states {
-            // A ticket session's hand-off (S10); a flow's research and planning go on below.
+            // A ticket session's hand-off (S10), a diagnose, code-review or retro session's (S11);
+            // a flow's research and planning go on below.
             if let Some(ticket) = ticket_handoff(&sessions.saved, &session, &state) {
                 saved |= self.ticket_handoff(sessions, flows, ticket, settings, skills_dir);
+                continue;
+            }
+            if let Some(handoff) = review::flow_handoff(&sessions.saved, &session, &state) {
+                saved |= self.review_handoff(sessions, flows, handoff, settings, skills_dir);
                 continue;
             }
             let Some(handoff) = gate(&sessions.saved, &session, &state) else { continue };

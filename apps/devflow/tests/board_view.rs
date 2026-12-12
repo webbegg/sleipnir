@@ -284,8 +284,10 @@ fn devflow_board_ticket_handoff_gate_as_table() {
         assert_eq!(got, want, "{name}");
     }
     let mut planning = saved.clone();
+    planning.flows[0].phase = Phase::Retro;
+    assert_eq!(build::ticket_handoff(&planning, "i1", &RunState::Idle), None, "only while the flow builds or reviews");
     planning.flows[0].phase = Phase::Review;
-    assert_eq!(build::ticket_handoff(&planning, "i1", &RunState::Idle), None, "only while the flow builds");
+    assert!(build::ticket_handoff(&planning, "i1", &RunState::Idle).is_some(), "a fix hands off in review (S11)");
 }
 
 // --- what the workers' messages do ---
@@ -321,7 +323,7 @@ fn devflow_board_gathered_starts_the_frontier_under_the_cap_and_marks_it_running
     let (mut sessions, mut flows) = rig(build_flow(Vec::new(), Vec::new()));
     let key = scenes::key();
     let msg = Msg::Gathered { key: key.clone(), facts: facts(true), tickets: set.clone(), new_base: false };
-    let Outcome { save, act } = build::apply(&mut sessions, &mut flows, msg, 0);
+    let Outcome { save, act, .. } = build::apply(&mut sessions, &mut flows, msg, 0);
     let act = act.expect("an act");
     assert!(save);
     let starts: Vec<u32> = act.starts.iter().map(|(n, _)| *n).collect();

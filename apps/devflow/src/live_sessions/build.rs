@@ -196,11 +196,10 @@ pub fn act(client: &Client, env: &Env, act: Act, send: &dyn Fn(Msg)) {
     send(Msg::Finished { key, replan });
 }
 
-/// Every ticket is merged. **T13 hook:** the code-review session (S11) starts here; until then
-/// the board says "Ready for review" and nothing more happens. `Repo::finish` is not run: that
-/// is the flow's end (D24), after review and retro.
+/// Every ticket is merged: the UI thread already put the flow in Review and starts its code
+/// review (S11). `Repo::finish` is not run: that is the flow's end (D24), after review and retro.
 fn build_finished(key: &Key) {
-    sleipnir_shell::log::write(sleipnir_shell::log::Level::Info, format_args!("devflow: every ticket of {} is merged; ready for review", key.1));
+    sleipnir_shell::log::write(sleipnir_shell::log::Level::Info, format_args!("devflow: every ticket of {} is merged; code review starts", key.1));
 }
 
 /// Ticket `number`'s implementer: its branch and worktree (reused if there), a session there,
@@ -300,7 +299,8 @@ impl Link {
         if let Some(act) = out.act {
             self.act(sessions, flows, act, settings, skills_dir);
         }
-        self.kick(sessions, flows, &key, settings, skills_dir) | out.save
+        let review = self.after_build(sessions, flows, &key, out.code_review, settings, skills_dir);
+        self.kick(sessions, flows, &key, settings, skills_dir) | out.save | review
     }
 
     /// A ticket session's hand-off (S10): a failure fails its ticket now and plans; an Idle waits
@@ -386,14 +386,18 @@ impl Link {
         for key in std::mem::take(&mut self.builds) {
             let board = flows.boards.entry(key.clone()).or_default();
             board.plan_wanted = true;
-            // Tickets a closed devflow left running: back to ready, failed, or their Idle read.
+            // Tickets a closed devflow left running: back to ready, failed, or their Idle read. A
+            // fix left running with no session is started again (nothing else starts one, S11).
+            let mut orphans = Vec::new();
             if let Some(flow) = flow_of_mut(&mut sessions.saved, &key) {
                 let before = flow.tickets.clone();
+                orphans = crate::flows::review::orphan_fixes(flow);
                 for (session, ticket, role) in board::recover(flow) {
                     board.idles.push(Idle { session, ticket, role });
                 }
                 saved |= flow.tickets != before;
             }
+            saved |= self.restart_fixes(sessions, flows, &key, orphans, settings, skills_dir);
             saved |= self.kick(sessions, flows, &key, settings, skills_dir);
         }
         saved

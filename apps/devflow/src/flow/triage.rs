@@ -4,8 +4,8 @@
 //! they found.
 //!
 //! The decisions are [`Next`]s. Devflow builds the research and planning hand-offs and Resume
-//! from them; the board (S10) and Diagnose (S11) are wired by the tasks that build those, and
-//! until then the flow view shows them as "Ready to build" and "Ready to diagnose".
+//! from them; the board (S10) and Diagnose (S11) are wired by `crate::live_sessions` (the flow
+//! view says "Ready to build" until Start build, and "Diagnosing the bug").
 
 use std::fmt;
 

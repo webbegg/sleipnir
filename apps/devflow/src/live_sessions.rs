@@ -29,6 +29,7 @@ use crate::terminal::open::{Opened, START};
 use crate::terminal::{Kind, Term, Terminals};
 
 pub mod build;
+pub mod review;
 pub mod triage;
 
 /// What the session workers send to the UI thread.
@@ -59,6 +60,8 @@ pub enum Msg {
     Flow(flow_apply::Msg),
     /// What a build worker found or did (S10).
     Build(crate::flows::build::Msg),
+    /// What a review worker found or did (S11).
+    Review(crate::flows::review::Msg),
     /// A server call failed: logged.
     Failed(String),
 }
@@ -91,6 +94,9 @@ pub struct Link {
     /// The flows in Build a restore found, to give a board and plan once the next drain has the
     /// settings (S10).
     builds: Vec<crate::flows::Key>,
+    /// The flows in Diagnose, Review or Retro a restore found, to go on with once the next drain
+    /// has the settings (S11).
+    reviews: Vec<crate::flows::Key>,
 }
 
 /// Now, in Unix ms.
@@ -109,6 +115,7 @@ impl Link {
             watching: None,
             unfired: Vec::new(),
             builds: Vec::new(),
+            reviews: Vec::new(),
             waker,
             ptys: Ptys::default(),
             client: None,
@@ -184,7 +191,12 @@ impl Link {
         // A flow whose research or planning ended but whose hand-off was never applied (the app
         // quit between) is decided again from its files, once: this runs once per start.
         self.unfired = flow_apply::unfired(&sessions.saved);
-        self.builds = sessions.saved.flows.iter().filter(|f| f.phase == saved::Phase::Build).map(|f| (f.project.clone(), f.slug.clone())).collect();
+        // A flow in Review has a board too: its fixes are handled like tickets (S11).
+        let keys = |phases: &[saved::Phase]| -> Vec<crate::flows::Key> {
+            sessions.saved.flows.iter().filter(|f| phases.contains(&f.phase)).map(|f| (f.project.clone(), f.slug.clone())).collect()
+        };
+        self.builds = keys(&[saved::Phase::Build, saved::Phase::Review]);
+        self.reviews = keys(&[saved::Phase::Diagnose, saved::Phase::Review, saved::Phase::Retro]);
         for session in stopped {
             self.call("devflow-interrupt", move |client, _| client.interrupt(&session).map(|_| ()));
         }
@@ -361,6 +373,10 @@ pub fn retry_inputs(sessions: &Sessions, skills_dir: &Path, session: &str) -> Op
     sessions.saved.flows.iter().find_map(|flow| {
         let record = flow.sessions.iter().find(|r| r.id == session)?;
         let flow_dir = flow.project.join(".scratch").join(&flow.slug);
+        // Review, retro, the bug route and a fix rebuild their own prompts (S11).
+        if let Some(prompt) = review::retry_prompt(flow, record, skills_dir) {
+            return Some((record.dir.clone(), prompt));
+        }
         let item = record.ticket.as_deref().and_then(crate::flow::board::Item::parse);
         let (role, slug, kind, skills) = (record.role, flow.slug.clone(), flow.kind, skills_dir.to_owned());
         let integration = flow.integration_branch.clone().unwrap_or_else(|| format!("devflow/{slug}/integration"));
@@ -390,6 +406,12 @@ pub fn drain(link: &mut Link, sessions: &mut Sessions, terminals: &mut Terminals
     if !link.builds.is_empty() {
         changed = true;
         if link.restored_builds(sessions, flows, settings, skills_dir) {
+            link.save(sessions);
+        }
+    }
+    if !link.reviews.is_empty() {
+        changed = true;
+        if link.restored_reviews(sessions, flows, settings, skills_dir) {
             link.save(sessions);
         }
     }
@@ -441,7 +463,18 @@ pub fn drain(link: &mut Link, sessions: &mut Sessions, terminals: &mut Terminals
             }
             Msg::TerminalFailed(why) => terminals.failed(why),
             Msg::Flow(msg) => {
-                if flow_apply::apply(sessions, flows, msg) {
+                // S7's planning hand-off approved a bug route: Diagnose starts (S11).
+                let diagnose = review::diagnose_next(&msg);
+                let mut save = flow_apply::apply(sessions, flows, msg);
+                if let Some(key) = diagnose {
+                    save |= link.start_role(sessions, flows, &key, Role::Diagnose, settings, skills_dir);
+                }
+                if save {
+                    link.save(sessions);
+                }
+            }
+            Msg::Review(msg) => {
+                if link.review_msg(sessions, flows, msg, settings, skills_dir) {
                     link.save(sessions);
                 }
             }
