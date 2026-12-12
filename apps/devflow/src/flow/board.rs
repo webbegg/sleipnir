@@ -40,6 +40,51 @@ pub fn ticket_number(id: &str) -> Option<u32> {
     digits.parse().ok()
 }
 
+/// A unit of work on the board: a ticket from the files, or a review round's fix (S11), which
+/// is tracked like a ticket (a [`TicketRecord`] with its [`id`](Item::id)) so it goes through
+/// the same cap, hand-off, Retry and merge queue. A fix is never in the ticket files: the
+/// frontier never picks it (it is started explicitly) and it never blocks [`Plan::done`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Item {
+    /// Ticket `n`, from `issues/NN-*.md`.
+    Ticket(u32),
+    /// Review round `n`'s fix (n = 1, 2, …).
+    Fix(u32),
+}
+
+impl Item {
+    /// Its id in `flows.json`, also the last part of its branch and its worktree's folder:
+    /// `t01`, `fix` (round 1; a round 0 is named so too), `fix-2`.
+    pub fn id(self) -> String {
+        match self {
+            Item::Ticket(n) => ticket_id(n),
+            Item::Fix(n) if n <= 1 => "fix".to_owned(),
+            Item::Fix(n) => format!("fix-{n}"),
+        }
+    }
+
+    /// The item `id` names: `t<digits>`, `fix`, or `fix-<n>` with n ≥ 2 written without a
+    /// leading zero (so one item has one id).
+    pub fn parse(id: &str) -> Option<Item> {
+        if let Some(n) = ticket_number(id) {
+            return Some(Item::Ticket(n));
+        }
+        if id == "fix" {
+            return Some(Item::Fix(1));
+        }
+        let digits = id.strip_prefix("fix-")?;
+        let n: u32 = digits.parse().ok().filter(|_| !digits.starts_with(['0', '+']))?;
+        (n >= 2).then_some(Item::Fix(n))
+    }
+}
+
+impl From<u32> for Item {
+    /// A bare number is a ticket's.
+    fn from(number: u32) -> Item {
+        Item::Ticket(number)
+    }
+}
+
 // --- Start build ---
 
 /// Why Start build is off.
@@ -465,7 +510,13 @@ pub fn apply_merger(flow: &mut FlowRecord, ticket: &str, verdict: MergerVerdict)
 
 /// Marks ticket `number` running (its implementer was started), making its record if needed.
 pub fn start_ticket(flow: &mut FlowRecord, number: u32) {
-    let id = ticket_id(number);
+    start_item(flow, Item::Ticket(number));
+}
+
+/// Marks `item` running (its session is being started), making its record if needed: from now
+/// on it holds a slot of the [`CAP`].
+pub fn start_item(flow: &mut FlowRecord, item: Item) {
+    let id = item.id();
     if !flow.tickets.iter().any(|r| r.id == id) {
         flow.tickets.push(TicketRecord { id: id.clone(), state: TicketState::Ready, reason: None });
     }

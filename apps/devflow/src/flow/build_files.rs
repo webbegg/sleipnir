@@ -48,7 +48,7 @@ impl From<io::Error> for Error {
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// Reads `<flow_dir>/FLOW.md`, applies `edit` and writes it safely.
-fn edit_flow(flow_dir: &Path, edit: impl FnMut(&mut FlowDoc)) -> Result<()> {
+pub(crate) fn edit_flow(flow_dir: &Path, edit: impl FnMut(&mut FlowDoc)) -> Result<()> {
     let path = flow_dir.join("FLOW.md");
     let read = store::read(&path)?;
     match store::save(&path, &read, edit) {
@@ -169,7 +169,7 @@ pub fn mark_ticket_done(flow_dir: &Path, file: &str) -> Result<()> {
 }
 
 /// `path` is a regular file, not a symlink.
-fn regular(path: &Path) -> Result<()> {
+pub(crate) fn regular(path: &Path) -> Result<()> {
     match std::fs::symlink_metadata(path) {
         Ok(meta) if meta.is_file() => Ok(()),
         Ok(_) => Err(Error::NotRegular(path.to_owned())),

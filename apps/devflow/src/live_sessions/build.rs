@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use super::{Link, Msg as Live, now_ms};
 use crate::client::Client;
 use crate::config::{self, Role, Settings};
-use crate::flow::board::{self, Facts, Gate, Handoff, MergeOutcome, Verdict};
+use crate::flow::board::{self, Facts, Gate, Handoff, Item, MergeOutcome, Verdict};
 use crate::flow::build_files;
 use crate::flow::new::flow_dir;
 use crate::flow::tickets::Tickets;
@@ -112,12 +112,13 @@ pub fn cycle(client: &Client, env: &Env, cycle: Cycle, send: &dyn Fn(Msg)) {
 /// merger's merge. A merger that merged also marks the ticket's file done (a write that fails is
 /// `error`ed; the ticket is merged all the same). Cleanup waits for "Clean up" (S10).
 fn idle_outcome(repo: &Repo, dir: &Path, tickets: &Tickets, idle: &Idle, error: &dyn Fn(String)) -> Result<IdleOutcome, String> {
-    let number = board::ticket_number(&idle.ticket).ok_or_else(|| t!("board.git.bad_name", name = idle.ticket))?;
+    let item = Item::parse(&idle.ticket).ok_or_else(|| t!("board.git.bad_name", name = idle.ticket))?;
     match board::handoff(idle.role) {
-        Some(Handoff::Branch) => repo.branch_facts(number).map(|f| IdleOutcome::Branch(board::branch_idle(f))).map_err(|e| e.to_string()),
+        Some(Handoff::Branch) => repo.branch_facts(item).map(|f| IdleOutcome::Branch(board::branch_idle(f))).map_err(|e| e.to_string()),
         Some(Handoff::Merger) => {
-            let verdict = board::merger_idle(repo.merger_facts(number).map_err(|e| e.to_string())?);
-            if verdict.verdict.state == TicketState::Done
+            let verdict = board::merger_idle(repo.merger_facts(item).map_err(|e| e.to_string())?);
+            // A fix has no ticket file to mark.
+            if let (TicketState::Done, Item::Ticket(number)) = (verdict.verdict.state, item)
                 && let Err(e) = mark_done(dir, tickets, number)
             {
                 error(e);
@@ -139,7 +140,7 @@ fn mark_done(dir: &Path, tickets: &Tickets, number: u32) -> Result<(), String> {
 /// back to waiting on its conflict, with why.
 fn resolve(client: &Client, env: &Env, repo: &Repo, key: &Key, dir: &Path, ticket: &str, send: &dyn Fn(Msg)) {
     let back = |note: String| send(Msg::Merged { key: key.clone(), ticket: ticket.to_owned(), outcome: MergeOutcome::Conflict, note: Some(note) });
-    let Some(number) = board::ticket_number(ticket) else { return back(t!("board.git.bad_name", name = ticket)) };
+    let Some(item) = Item::parse(ticket) else { return back(t!("board.git.bad_name", name = ticket)) };
     let integration = repo.integration_dir();
     let session = match client.create_session(&integration) {
         Ok(id) => id,
@@ -149,7 +150,7 @@ fn resolve(client: &Client, env: &Env, repo: &Repo, key: &Key, dir: &Path, ticke
         SessionRecord { id: session.clone(), role: Role::Merger, dir: integration, ticket: Some(ticket.to_owned()), state: "idle".to_owned() };
     send(Msg::Session { key: key.clone(), record });
     let branch = repo.integration_branch();
-    let text = prompt::merger_prompt(&names(env, dir, key, &branch), &repo.ticket_branch(number));
+    let text = prompt::merger_prompt(&names(env, dir, key, &branch), &repo.ticket_branch(item));
     if let Err(e) = client.prompt(&session, &env.merger_model, &text) {
         send(Msg::TicketFailed { key: key.clone(), ticket: ticket.to_owned(), session: Some(session), reason: e.to_string() });
     }
@@ -173,10 +174,11 @@ pub fn act(client: &Client, env: &Env, act: Act, send: &dyn Fn(Msg)) {
         start_implementer(client, env, &repo, &key, &dir, number, file.as_deref(), send);
     }
     let replan = merge.is_some();
-    if let Some((ticket, number, file)) = merge {
-        let outcome = repo.merge(number);
+    if let Some((ticket, item, file)) = merge {
+        let outcome = repo.merge(item);
         let mut note = None;
-        if outcome == MergeOutcome::Merged {
+        // A fix has no ticket file to mark.
+        if outcome == MergeOutcome::Merged && matches!(item, Item::Ticket(_)) {
             let marked = match file {
                 Some(file) => build_files::mark_ticket_done(&dir, &file).map_err(|e| e.to_string()),
                 None => Err(t!("board.file.missing", path = dir.join("issues").display())),

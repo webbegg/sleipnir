@@ -11,13 +11,17 @@
 //! - [`tickets`]: the spec and the tickets, the Blocked-by grammar and cycles (S9);
 //! - [`board`]: the build board's pure decisions (S10);
 //! - [`worktrees`]: git on the integration and ticket worktrees (S10);
-//! - [`build_files`]: the `FLOW.md` and ticket-file writes during Build (S10).
+//! - [`build_files`]: the `FLOW.md` and ticket-file writes during Build (S10);
+//! - [`review`]: review, retro and the bug route's pure decisions (S11);
+//! - [`review_files`]: their `FLOW.md` writes and the review comments file (S11).
 
 pub mod board;
 pub mod build_files;
 pub mod doc;
 pub mod handoff;
 pub mod new;
+pub mod review;
+pub mod review_files;
 pub mod store;
 pub mod tickets;
 pub mod triage;

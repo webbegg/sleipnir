@@ -131,9 +131,16 @@ fn failure(message: &str) -> String {
 /// What the end of a role session of a flow says, when it is not a hand-off of its own: a run
 /// that failed or was interrupted never moves the flow on (D23).
 fn ended(state: &RunState) -> Option<Next> {
+    flow_failure(state).map(Next::Waiting)
+}
+
+/// D23 for a flow's own session (research, planning, diagnose, code review, retro): the reason
+/// its flow waits when the session failed (the error's message, or "failed") or was
+/// interrupted ("interrupted"); `None` for any other state.
+pub fn flow_failure(state: &RunState) -> Option<String> {
     match state {
-        RunState::Failed(message) => Some(Next::Waiting(failure(message))),
-        RunState::Interrupted => Some(Next::Waiting(INTERRUPTED.to_owned())),
+        RunState::Failed(message) => Some(failure(message)),
+        RunState::Interrupted => Some(INTERRUPTED.to_owned()),
         _ => None,
     }
 }

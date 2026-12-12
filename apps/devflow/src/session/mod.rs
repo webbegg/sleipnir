@@ -10,9 +10,11 @@
 //! - [`saved`]: `flows.json`, and the restore rule for runs a shutdown stopped;
 //! - [`control`]: resumed runs, back to running, Retry (D26), and the resync after a reconnect;
 //! - [`prompt`]: role prompts;
-//! - [`notify`]: the notifications.
+//! - [`notify`]: the notifications;
+//! - [`export`]: a flow's role sessions as Markdown files, for retro (S11).
 
 pub mod control;
+pub mod export;
 pub mod form;
 pub mod hub;
 pub mod notify;

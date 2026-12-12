@@ -361,17 +361,18 @@ pub fn retry_inputs(sessions: &Sessions, skills_dir: &Path, session: &str) -> Op
     sessions.saved.flows.iter().find_map(|flow| {
         let record = flow.sessions.iter().find(|r| r.id == session)?;
         let flow_dir = flow.project.join(".scratch").join(&flow.slug);
-        let number = record.ticket.as_deref().and_then(crate::flow::board::ticket_number);
+        let item = record.ticket.as_deref().and_then(crate::flow::board::Item::parse);
         let (role, slug, kind, skills) = (record.role, flow.slug.clone(), flow.kind, skills_dir.to_owned());
         let integration = flow.integration_branch.clone().unwrap_or_else(|| format!("devflow/{slug}/integration"));
-        let prompt: RolePrompt = match (role, number) {
-            (Role::Implementer | Role::Merger, Some(n)) => Box::new(move || {
+        let prompt: RolePrompt = match (role, item) {
+            (Role::Merger, Some(item)) | (Role::Implementer, Some(item @ crate::flow::board::Item::Ticket(_))) => Box::new(move || {
                 let agents = crate::config::agents_dir(&skills);
                 let names = prompt::Build { skills_dir: &skills, agents_dir: &agents, flow_dir: &flow_dir, slug: &slug, integration: &integration };
-                let branch = crate::flows::build::branch_of(&slug, &crate::flow::board::ticket_id(n));
-                if role == Role::Merger {
+                let branch = crate::flows::build::branch_of(&slug, &item.id());
+                // Only a merger reaches here with a fix (see the match).
+                let (Role::Implementer, crate::flow::board::Item::Ticket(n)) = (role, item) else {
                     return prompt::merger_prompt(&names, &branch);
-                }
+                };
                 let tickets = crate::flow::tickets::Tickets::read(&flow_dir.join("issues"));
                 let file = tickets.get(n).map(|t| flow_dir.join("issues").join(&t.file)).unwrap_or_else(|| flow_dir.join("issues"));
                 prompt::implementer_prompt(&names, &file, &branch)

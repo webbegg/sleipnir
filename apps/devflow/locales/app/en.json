@@ -241,5 +241,9 @@
   "board.kept": "Kept {{what}}: {{reason}}",
   "board.clean_up": "Clean up",
   "board.worker_stopped": "A build worker stopped unexpectedly; the board goes on from its last state",
-  "board.no_doc": "Reading FLOW.md…"
+  "board.no_doc": "Reading FLOW.md…",
+  "review.fix.open": "A fix is still open: let it finish and merge first",
+  "review.fix.no_flow": "This flow is no longer known",
+  "review.reason.off_branch": "the integration worktree is not on the integration branch",
+  "review.export.not_dir": "{{path}} is not a folder, so no session is written there"
 }

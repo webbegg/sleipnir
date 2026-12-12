@@ -91,10 +91,18 @@ pub struct FlowRecord {
     /// nothing until that worktree is clean (S10). Not written when false.
     #[serde(default, skip_serializing_if = "is_false")]
     pub merge_paused: bool,
+    /// The highest `## Log` number in `FLOW.md` when the diagnose session started (S11): only a
+    /// design-change line numbered above it counts. Not written when 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub diagnose_log: u32,
 }
 
 fn is_false(b: &bool) -> bool {
     !*b
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// One ticket.

@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 
 use super::{Flows, Key, flow_of, flow_of_mut};
 use crate::config::Role;
-use crate::flow::board::{self, Facts, FrontierError, MergeOutcome, MergerVerdict, TICKET_ROLES, Verdict};
+use crate::flow::board::{self, Facts, FrontierError, Item, MergeOutcome, MergerVerdict, TICKET_ROLES, Verdict};
 use crate::flow::tickets::Tickets;
 use crate::flow::worktrees::{Cleanup, Kept};
 use crate::session::saved::{Phase, Saved, SessionRecord, TicketState};
@@ -88,16 +88,16 @@ pub struct Cycle {
     pub new_base: bool,
     pub idles: Vec<Idle>,
     pub resolves: Vec<String>,
-    /// The done tickets to clean up (none of their sessions runs).
-    pub clean: Vec<u32>,
+    /// The done tickets and fixes to clean up (none of their sessions runs).
+    pub clean: Vec<Item>,
 }
 
 /// The done tickets of `record` that "Clean up" may remove: none of their ticket sessions runs or
 /// waits (a worktree an agent works in is never removed).
-fn cleanable(record: &crate::session::saved::FlowRecord) -> Vec<u32> {
+fn cleanable(record: &crate::session::saved::FlowRecord) -> Vec<Item> {
     let active =
         |id: &str| record.sessions.iter().any(|s| s.ticket.as_deref() == Some(id) && crate::session::saved::ACTIVE.contains(&s.state.as_str()));
-    record.tickets.iter().filter(|t| t.state == TicketState::Done && !active(&t.id)).filter_map(|t| board::ticket_number(&t.id)).collect()
+    record.tickets.iter().filter(|t| t.state == TicketState::Done && !active(&t.id)).filter_map(|t| Item::parse(&t.id)).collect()
 }
 
 /// Takes the work waiting on `key`'s board for a cycle, if no worker runs and there is any. Before
@@ -140,7 +140,8 @@ pub fn take_cycle(saved: &Saved, flows: &mut Flows, key: &Key) -> Option<Cycle> 
 pub struct Act {
     pub key: Key,
     pub starts: Vec<(u32, Option<String>)>,
-    pub merge: Option<(String, u32, Option<String>)>,
+    /// The id, the item, and a ticket's file name (a fix has none).
+    pub merge: Option<(String, Item, Option<String>)>,
     pub done: bool,
 }
 
@@ -362,7 +363,8 @@ fn gathered(sessions: &mut Sessions, flows: &mut Flows, key: &Key, facts: &Facts
         board::start_ticket(flow, number);
     }
     let file = |n: u32| tickets.get(n).map(|t| t.file.clone());
-    let merge = plan.merge.as_ref().and_then(|id| board::ticket_number(id).map(|n| (id.clone(), n, file(n))));
+    let item_file = |item: Item| if let Item::Ticket(n) = item { file(n) } else { None };
+    let merge = plan.merge.as_ref().and_then(|id| Item::parse(id).map(|item| (id.clone(), item, item_file(item))));
     board.plan_error = plan.error.clone();
     board.ready_for_review = plan.done;
     let done = plan.done && !board.build_done_written;

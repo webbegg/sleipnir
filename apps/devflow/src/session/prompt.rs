@@ -1,9 +1,9 @@
 //! Role prompts (S5): a role session's first prompt names, by absolute path, the `SKILL.md` it
 //! follows under the skills folder (D10) and the flow's files in the project's `.scratch/<slug>/`.
-//! The research and planning prompts open with the request's kind and add S7's rules; the rules
-//! the other roles add (S10, S11) are appended by the tasks that build those roles.
+//! The research and planning prompts open with the request's kind and add S7's rules; the build
+//! roles' prompts (S10) and review, retro and the bug route's (S11) add their own after it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::config::Role;
 use crate::flow::triage::Kind;
@@ -105,6 +105,97 @@ pub fn merger_prompt(b: &Build, branch: &str) -> String {
         "Follow the instructions in {agent}.\nMerge branch `{branch}` into the integration branch `{integration}`, which is checked out in your worktree, resolve its conflicts, commit the merge, and stop with a clean worktree.\n",
         agent = b.agents_dir.join("merger.md").display(),
         integration = b.integration,
+    ));
+    text
+}
+
+/// The code-review session's prompt (S11): the generic role prompt, then the fixed point
+/// `base_sha` and the spec at `spec` (absolute), so the skill asks for neither, and the tracker
+/// as local files. On a bug route the caller passes `FLOW.md`'s path as `spec`: the prompt then
+/// says it holds the request and the route, standing in for the spec. The session reviews the
+/// integration branch in its worktree, changes no code, and presents the skill's report, also
+/// written to `<flow_dir>/code-review.md`.
+pub fn code_review_prompt(b: &Build, base_sha: &str, spec: &Path) -> String {
+    let mut text = role_prompt(Role::CodeReview, b.skills_dir, b.flow_dir, b.slug);
+    let integration = b.integration;
+    text.push_str(&format!("The fixed point is `{base_sha}`: do not ask for it. The diff is `git diff {base_sha}...HEAD`.\n"));
+    if spec.file_name().is_some_and(|n| n == "FLOW.md") {
+        text.push_str(&format!(
+            "This is a bug route, with no spec: {} holds the request and the route, and stands in for the spec. Do not ask where the spec is.\n",
+            spec.display()
+        ));
+    } else {
+        text.push_str(&format!("The spec is {}: do not ask where it is.\n", spec.display()));
+    }
+    text.push_str(&format!(
+        "The tracker is local files in {folder}, not an issue tracker: do not ask for its setup, and fetch no issue.\nYou review the integration branch `{integration}`, checked out in your worktree. Change no code. {GIT_RULE}\nPresent the report as the skill says (`## Standards`, `## Spec`, then the one-line summary), write the same report to {report}, then stop.\n",
+        folder = folder(b.flow_dir),
+        report = b.flow_dir.join("code-review.md").display(),
+    ));
+    text
+}
+
+/// A review round's fix prompt (S11), as [`implementer_prompt`] is a ticket's: the generic role
+/// prompt with its branch-safety rules, then the comments file at `comments` (absolute), the
+/// spec, its own `branch` and the integration branch, and the job: address each comment, commit
+/// on your branch, merge the integration tip in, then stop.
+pub fn fix_prompt(b: &Build, comments: &Path, branch: &str) -> String {
+    let mut text = role_prompt(Role::Fix, b.skills_dir, b.flow_dir, b.slug);
+    text.push_str(&format!(
+        "The review comments are in {comments}, one `- <file>:<line>: <text>` each; the spec is {spec} (on a bug route there is none: {flow} holds the request).\nRead {tdd}, then follow it.\nYou work on branch `{branch}`, in your own worktree. The integration branch is `{integration}`.\nAddress each comment, then commit on your branch, merge the integration tip in, then stop.\n",
+        comments = comments.display(),
+        spec = b.flow_dir.join("spec.md").display(),
+        flow = b.flow_dir.join("FLOW.md").display(),
+        tdd = b.skills_dir.join("tdd").join("SKILL.md").display(),
+        integration = b.integration,
+    ));
+    text
+}
+
+/// The diagnose session's prompt (S11): the generic role prompt with its branch-safety rules,
+/// then `bug_route_doc` (`FLOW.md`) as the bug report, the integration branch as its own (the
+/// one role that commits on it), and the design-change rule devflow matches
+/// ([`design_change`](crate::flow::review::design_change)).
+pub fn diagnose_prompt(b: &Build, bug_route_doc: &Path) -> String {
+    let mut text = role_prompt(Role::Diagnose, b.skills_dir, b.flow_dir, b.slug);
+    text.push_str(&format!(
+        "The bug report is {doc}: its request and its route.\nYou work on the integration branch `{integration}`, checked out in your worktree: it is your own branch, so commit the fix there.\nDiagnose the bug, fix it, commit on `{integration}`, then stop with a clean worktree.\nIf the fix is really new behaviour or a design change, do not fix it: append `- L<n> (diagnosis): design change: <reason>` to the `## Log` of {doc} (its grammar, with n one past the highest L number there), and stop without committing.\n",
+        doc = bug_route_doc.display(),
+        integration = b.integration,
+    ));
+    text
+}
+
+/// The planning session after diagnose found a design change (S11): the planning prompt
+/// (feature-flow `resume <slug>`), then: continue at Grill with `diagnosis`, as a feature; the
+/// integration branch is kept.
+pub fn replan_prompt(skills_dir: &Path, flow_dir: &Path, slug: &str, diagnosis: &str) -> String {
+    let mut text = role_prompt_for(Role::Planning, skills_dir, flow_dir, slug, None);
+    text.push_str(&format!(
+        "Diagnose found that the fix is a design change: {diagnosis}\nContinue feature-flow at Grill with this diagnosis, then Spec and Tickets, as a feature; do not run Diagnose again. The integration branch `devflow/{slug}/integration` is kept.\n",
+        diagnosis = diagnosis.trim(),
+    ));
+    text
+}
+
+/// The retro session's prompt (S11): the generic role prompt, then the exported role sessions
+/// at `sessions` (absolute) as the sessions to review, `FLOW.md` and each review comments file
+/// at `comments`, the missing-skill rule, and: present the candidates and change nothing.
+pub fn retro_prompt(skills_dir: &Path, flow_dir: &Path, slug: &str, sessions: &[PathBuf], comments: &[PathBuf]) -> String {
+    let mut text = role_prompt(Role::Retro, skills_dir, flow_dir, slug);
+    text.push_str("The sessions to review are devflow's exports of this flow's role sessions, in order:\n");
+    for path in sessions {
+        text.push_str(&format!("- {}\n", path.display()));
+    }
+    text.push_str(&format!("The flow's request, route and log are in {}.\n", flow_dir.join("FLOW.md").display()));
+    if !comments.is_empty() {
+        text.push_str("The review comments, by round:\n");
+        for path in comments {
+            text.push_str(&format!("- {}\n", path.display()));
+        }
+    }
+    text.push_str(&format!(
+        "Skills: if the `writing-for-agents` skill is not installed, go on without it.\nWhen you are done, present the candidates and change nothing: edit no file. {GIT_RULE}\n"
     ));
     text
 }
