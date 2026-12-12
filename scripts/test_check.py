@@ -128,7 +128,7 @@ class CheckScript(unittest.TestCase):
         pin = self.first("python check-rune-pin.py")
         clippy = self.first("clippy --workspace --all-targets --all-features --locked -- -D warnings")
         docs = self.first("doc --workspace --all-features --no-deps --locked")
-        tests = self.first("test --workspace --locked")
+        tests = self.first("test --workspace --all-features --locked")
         self.assertLess(fmt, shape)
         self.assertLess(shape, pin)
         self.assertLess(pin, clippy)
@@ -180,7 +180,7 @@ class CheckScript(unittest.TestCase):
         r = self.run_check("some_name")
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertFalse([c for c in self.calls() if c.startswith(("fmt", "clippy", "doc ", "python"))])
-        self.first("test --workspace --locked some_name")
+        self.first("test --workspace --all-features --locked some_name")
 
     def test_filter_matching_nothing_exits_12(self):
         r = self.run_check("nothing_here", STUB_TESTS="0")
@@ -192,8 +192,8 @@ class CheckScript(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertNotIn("cargo-nextest not found", r.stdout)
         clippy = self.first("clippy")
-        run = self.first("nextest run --workspace --locked")
-        doc = self.first("test --workspace --doc --locked")
+        run = self.first("nextest run --workspace --all-features --locked")
+        doc = self.first("test --workspace --all-features --doc --locked")
         self.assertLess(clippy, run)
         self.assertLess(run, doc)
 
@@ -209,7 +209,19 @@ class CheckScript(unittest.TestCase):
         r = self.run_check("nothing_here", STUB_NEXTEST="1", STUB_TESTS="0")
         self.assertEqual(r.returncode, 12, r.stdout)
         self.assertIn("no test matches 'nothing_here'", r.stdout)
-        self.first("nextest run --workspace --locked --no-tests=fail nothing_here")
+        self.first("nextest run --workspace --all-features --locked --no-tests=fail nothing_here")
+
+    def test_every_compiling_stage_uses_all_features(self):
+        # One feature set for clippy, docs and tests: a stage with other
+        # features builds its own copy of every workspace crate in target/.
+        for stub in ({}, {"STUB_NEXTEST": "1"}):
+            self.log.write_text("")
+            r = self.run_check(**stub)
+            self.assertEqual(r.returncode, 0, r.stdout)
+            compiling = [c for c in self.calls() if c.startswith(("clippy", "doc ", "test ", "nextest run"))]
+            self.assertTrue(compiling)
+            for call in compiling:
+                self.assertIn(" --all-features ", " %s " % call, call)
 
     def test_nextest_filter_passes(self):
         r = self.run_check("some_name", STUB_NEXTEST="1")

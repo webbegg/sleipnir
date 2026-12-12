@@ -32,6 +32,12 @@ parley_engine = { git = "https://github.com/anomalyco/rune", rev = "89c91cda6bd5
 wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "89c91cda6bd59ccaf5dc0c180d8d08222ed9cef9" }
 naga = { git = "https://github.com/anomalyco/rune", rev = "89c91cda6bd59ccaf5dc0c180d8d08222ed9cef9" }
 
+# Workspace crates: file and line in backtraces, no full debug info, so test
+# binaries and their object files stay small in target/. For a debugger session
+# with locals, build with CARGO_PROFILE_DEV_DEBUG=true.
+[profile.dev]
+debug = "line-tables-only"
+
 # Lean dependencies in dev, but keep the per-frame hot crates fast.
 [profile.dev.package."*"]
 debug = false

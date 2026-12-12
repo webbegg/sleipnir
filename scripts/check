@@ -18,6 +18,9 @@
 # .config/nextest.toml; NEXTEST_PROFILE=ci picks the CI profile), else under
 # cargo test (a filter needs a cargo-nextest recent enough to have --no-tests).
 #
+# Every compiling stage passes --all-features: one feature set means clippy,
+# docs and tests share target/ instead of each building its own copy.
+#
 # No `set -e`: each stage's status is checked by hand to exit with its code.
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -51,28 +54,28 @@ fi
 echo "==> tests"
 if cargo nextest --version >/dev/null 2>&1; then
     if [ -n "$filter" ]; then
-        cargo nextest run --workspace --locked --no-tests=fail "$filter"
+        cargo nextest run --workspace --all-features --locked --no-tests=fail "$filter"
         status=$?
         # nextest exits 4 when no test ran.
         [ "$status" -eq 4 ] && no_tests
         [ "$status" -eq 0 ] || fail tests 12
     else
-        cargo nextest run --workspace --locked || fail tests 12
+        cargo nextest run --workspace --all-features --locked || fail tests 12
         # nextest doesn't run doc tests.
-        cargo test --workspace --doc --locked || fail tests 12
+        cargo test --workspace --all-features --doc --locked || fail tests 12
     fi
 else
     echo "cargo-nextest not found; running cargo test (no per-test timeout)"
     if [ -n "$filter" ]; then
         out="$(mktemp)"
         trap 'rm -f "$out" "$out.status"' EXIT
-        { cargo test --workspace --locked "$filter" 2>&1; echo $? > "$out.status"; } | tee "$out"
+        { cargo test --workspace --all-features --locked "$filter" 2>&1; echo $? > "$out.status"; } | tee "$out"
         status="$(cat "$out.status")"
         [ "$status" -eq 0 ] || fail tests 12
         ran="$(sed -n 's/^running \([0-9][0-9]*\) tests\{0,1\}$/\1/p' "$out" | awk '{ n += $1 } END { print n + 0 }')"
         [ "$ran" -gt 0 ] || no_tests
     else
-        cargo test --workspace --locked || fail tests 12
+        cargo test --workspace --all-features --locked || fail tests 12
     fi
 fi
 
