@@ -52,6 +52,11 @@ settings, toasts, tray and the plugin host.
 - Source files stay under 1,500 counted lines (warning over 800): split them, don't grow them.
 - No `unsafe` (`unsafe_code = "deny"`; only `sleipnir-window-list` allows it, at its OS calls).
 - No `unwrap`/`expect` outside tests (clippy warns, and `-D warnings` makes it fatal).
+- `target/` grows without bound: cargo never deletes stale artifacts. Each checkout or
+  worktree builds into its own `target/`; never point `CARGO_TARGET_DIR` at another
+  checkout's (two source trees then fight over one lock and pile up both sets of
+  artifacts). Run `cargo clean` after a Rune bump, and prune now and then with
+  `cargo sweep --time 14` (`cargo install cargo-sweep`).
 - Golden images: each app's start and scenes, dark and light (and its settings window beside
   the main one, if it has one), in `apps/<app>/tests/golden/`. A change to what a window draws
   updates its goldens in the same PR: `SLEIPNIR_UPDATE_GOLDENS=1 scripts/check goldens`, then
