@@ -66,6 +66,11 @@ pub struct Review {
     pub merged: BTreeSet<String>,
     /// What the flow's end removed and kept (D24).
     pub cleanup: Option<Cleanup>,
+    /// The flow session whose Idle was handed off: a second Idle of it (a resync) is not handed
+    /// off again until it runs again ([`ran_again`]).
+    pub taken: Option<String>,
+    /// The ids of the comments a fix's worker is writing: they leave the screen once written.
+    pub sending: Vec<String>,
 }
 
 impl Review {
@@ -148,6 +153,21 @@ pub fn flow_handoff(saved: &Saved, session: &str, state: &RunState) -> Option<Fl
         _ => return None,
     };
     Some(FlowHandoff { key: (flow.project.clone(), flow.slug.clone()), session: session.to_owned(), role: record.role, how })
+}
+
+/// `session` runs again (its new state is not Idle): its next Idle is handed off again.
+pub fn ran_again(flows: &mut Flows, session: &str) {
+    for review in flows.reviews.values_mut().filter(|r| r.taken.as_deref() == Some(session)) {
+        review.taken = None;
+    }
+}
+
+/// Whether a design change may send flow `key` back to planning now: it is still in Diagnose,
+/// does not wait, and no start runs (one planning session, however often diagnose's Idle is
+/// read).
+pub fn may_replan(saved: &Saved, flows: &Flows, key: &Key) -> bool {
+    let starting = flows.reviews.get(key).is_some_and(|r| r.starting);
+    flow_of(saved, key).is_some_and(|f| f.phase == Phase::Diagnose && f.waiting.is_none()) && !starting
 }
 
 /// Whether the flow's session of `role` may be started now: the flow is in that role's phase,
@@ -339,6 +359,16 @@ pub enum Msg {
         key: Key,
         sha: String,
     },
+    /// The server refused the first prompt of `session`, which devflow just made: a Retry gives
+    /// it its role prompt.
+    Unprompted {
+        key: Key,
+        session: String,
+    },
+    /// A fix's comments file is written: the comments sent leave the screen.
+    CommentsSent {
+        key: Key,
+    },
     /// A fix whose comments file is gone (devflow quit before writing it): its round is undone.
     FixLost {
         key: Key,
@@ -366,6 +396,8 @@ impl Msg {
             | Msg::RetroDone { key, .. }
             | Msg::Cleaned { key, .. }
             | Msg::NewBase { key, .. }
+            | Msg::Unprompted { key, .. }
+            | Msg::CommentsSent { key }
             | Msg::FixLost { key, .. }
             | Msg::Error { key, .. }
             | Msg::Finished { key } => key,
@@ -382,10 +414,32 @@ pub struct Outcome {
     pub code_review: bool,
     /// Go on from where the flow is ([`resume`]): the base was re-recorded.
     pub resume: bool,
-    /// Clean up these done items, then the integration worktree (the flow is done).
-    pub cleanup: Option<Vec<Item>>,
+    /// Clean up at the flow's end ([`End`]).
+    pub cleanup: Option<End>,
     /// Read the diff again.
     pub load: bool,
+    /// Diagnose found this design change: start the planning session ([`may_replan`]).
+    pub replan: Option<String>,
+}
+
+/// What the flow's end cleans up (D24): no worktree an agent works in is removed (S10).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct End {
+    /// The done items none of whose sessions runs or waits: removed where that is safe.
+    pub items: Vec<Item>,
+    /// The done items a session still works in: kept, and said so.
+    pub busy: Vec<String>,
+    /// The folders the flow's active sessions work in: the integration worktree is kept if one
+    /// of them is it.
+    pub active_dirs: Vec<std::path::PathBuf>,
+}
+
+fn end_of(flow: &FlowRecord) -> End {
+    let items = super::build::cleanable(flow);
+    let ids: BTreeSet<String> = items.iter().map(|i| i.id()).collect();
+    let busy = flow.tickets.iter().filter(|t| t.state == TicketState::Done && !ids.contains(&t.id)).map(|t| t.id.clone()).collect();
+    let active_dirs = flow.sessions.iter().filter(|s| active(&s.state)).map(|s| s.dir.clone()).collect();
+    End { items, busy, active_dirs }
 }
 
 /// A flow session devflow just made: on the record (counted as running from now, so no merge
@@ -450,8 +504,11 @@ pub fn apply(sessions: &mut Sessions, flows: &mut Flows, msg: Msg) -> Outcome {
                     out.code_review = true;
                 }
                 DiagnoseOutcome::Waiting(reason) => flow.waiting = Some(reason),
-                // The worker starts the planning session (`Started`).
-                DiagnoseOutcome::Replan(_) => return out,
+                // The live side starts the planning session, behind `may_replan`.
+                DiagnoseOutcome::Replan(diagnosis) => {
+                    out.replan = Some(diagnosis);
+                    return out;
+                }
             }
             out.save = true;
         }
@@ -480,8 +537,7 @@ pub fn apply(sessions: &mut Sessions, flows: &mut Flows, msg: Msg) -> Outcome {
             if let Some(flow) = flow_of_mut(&mut sessions.saved, &key).filter(|f| f.phase == Phase::Retro) {
                 flow.phase = Phase::Done;
                 flow.waiting = None;
-                let done = flow.tickets.iter().filter(|t| t.state == TicketState::Done).filter_map(|t| Item::parse(&t.id)).collect();
-                out.cleanup = Some(done);
+                out.cleanup = Some(end_of(flow));
                 out.save = true;
             }
         }
@@ -492,6 +548,21 @@ pub fn apply(sessions: &mut Sessions, flows: &mut Flows, msg: Msg) -> Outcome {
                 out.save = true;
                 out.resume = true;
             }
+        }
+        Msg::Unprompted { key, session } => {
+            if let Some(flow) = flow_of_mut(&mut sessions.saved, &key)
+                && !flow.unprompted.contains(&session)
+            {
+                flow.unprompted.push(session);
+                out.save = true;
+            }
+        }
+        Msg::CommentsSent { key } => {
+            let review = flows.reviews.entry(key).or_default();
+            for id in std::mem::take(&mut review.sending) {
+                review.comments.remove(&id);
+            }
+            review.sync();
         }
         Msg::FixLost { key, item } => {
             if let Some(flow) = flow_of_mut(&mut sessions.saved, &key) {

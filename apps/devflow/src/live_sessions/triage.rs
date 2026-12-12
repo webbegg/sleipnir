@@ -271,6 +271,9 @@ impl Link {
         let plan = Plan::new(settings, skills_dir);
         let mut saved = false;
         for (session, state) in states {
+            if !matches!(state, RunState::Idle) {
+                review::ran_again(flows, &session);
+            }
             // A ticket session's hand-off (S10), a diagnose, code-review or retro session's (S11);
             // a flow's research and planning go on below.
             if let Some(ticket) = ticket_handoff(&sessions.saved, &session, &state) {

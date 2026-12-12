@@ -90,7 +90,7 @@ pub struct Cycle {
 
 /// The done tickets of `record` that "Clean up" may remove: none of their ticket sessions runs or
 /// waits (a worktree an agent works in is never removed).
-fn cleanable(record: &crate::session::saved::FlowRecord) -> Vec<Item> {
+pub(super) fn cleanable(record: &crate::session::saved::FlowRecord) -> Vec<Item> {
     let active =
         |id: &str| record.sessions.iter().any(|s| s.ticket.as_deref() == Some(id) && crate::session::saved::ACTIVE.contains(&s.state.as_str()));
     record.tickets.iter().filter(|t| t.state == TicketState::Done && !active(&t.id)).filter_map(|t| Item::parse(&t.id)).collect()

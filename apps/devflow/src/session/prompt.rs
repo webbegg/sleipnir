@@ -159,7 +159,7 @@ pub fn fix_prompt(b: &Build, comments: &Path, branch: &str) -> String {
 pub fn diagnose_prompt(b: &Build, bug_route_doc: &Path) -> String {
     let mut text = role_prompt(Role::Diagnose, b.skills_dir, b.flow_dir, b.slug);
     text.push_str(&format!(
-        "The bug report is {doc}: its request and its route.\nYou work on the integration branch `{integration}`, checked out in your worktree: it is your own branch, so commit the fix there.\nDiagnose the bug, fix it, commit on `{integration}`, then stop with a clean worktree.\nIf the fix is really new behaviour or a design change, do not fix it: append `- L<n> (diagnosis): design change: <reason>` to the `## Log` of {doc} (its grammar, with n one past the highest L number there), and stop without committing.\n",
+        "The bug report is {doc}: its request and its route.\nYou work on the integration branch `{integration}`, checked out in your worktree: it is your own branch, so commit the fix there.\nDiagnose the bug, fix it, commit on `{integration}`, then stop with a clean worktree.\nIf the fix is really new behaviour or a design change, do not fix it: append `- L<n> (diagnosis): design change: <reason>` to the `## Log` of {doc} (its grammar, with n one past the highest L number there), and stop without committing; leave the worktree clean for a design change too: remove any file you made there.\n",
         doc = bug_route_doc.display(),
         integration = b.integration,
     ));

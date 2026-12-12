@@ -212,6 +212,19 @@ fn capsule_list(t: Theme, record: &FlowRecord, sessions: &Sessions) -> El {
     list
 }
 
+/// Why the plan cannot be made, as the board (and the Review tab) says it.
+pub(super) fn plan_error_text(error: &FrontierError) -> String {
+    match error {
+        FrontierError::Cycle(cycles) => {
+            let path = cycles.first().map(|c| c.iter().chain(c.first()).map(|n| number(*n)).collect::<Vec<_>>().join(" → ")).unwrap_or_default();
+            t!("plan.tickets.cycle", path = path)
+        }
+        FrontierError::Duplicates(numbers) => {
+            t!("board.start.duplicates", numbers = numbers.iter().map(|n| number(*n)).collect::<Vec<_>>().join(", "))
+        }
+    }
+}
+
 /// What the board says above the columns: the base branch moved, an error, a plan that cannot
 /// be made, what cleanup kept.
 fn notices(t: Theme, key: &Key, record: &FlowRecord, board: &Board, sessions: &Sessions) -> Vec<El> {
@@ -240,16 +253,7 @@ fn notices(t: Theme, key: &Key, record: &FlowRecord, board: &Board, sessions: &S
         out.push(Alert::new("devflow-board-error", error.clone()).tone(Tone::Danger).build(t));
     }
     if let Some(error) = &board.plan_error {
-        let text = match error {
-            FrontierError::Cycle(cycles) => {
-                let path = cycles.first().map(|c| c.iter().chain(c.first()).map(|n| number(*n)).collect::<Vec<_>>().join(" → ")).unwrap_or_default();
-                t!("plan.tickets.cycle", path = path)
-            }
-            FrontierError::Duplicates(numbers) => {
-                t!("board.start.duplicates", numbers = numbers.iter().map(|n| number(*n)).collect::<Vec<_>>().join(", "))
-            }
-        };
-        out.push(Alert::new("devflow-board-plan-error", text).tone(Tone::Warning).build(t));
+        out.push(Alert::new("devflow-board-plan-error", plan_error_text(error)).tone(Tone::Warning).build(t));
     }
     for (i, kept) in board.kept.iter().enumerate() {
         let text = t!("board.kept", what = kept.what, reason = kept.reason);

@@ -16,7 +16,7 @@ use crate::flow::board::{self, Item};
 use crate::flow::new::flow_dir;
 use crate::flow::review::{self as decide, Comment, DiagnoseOutcome};
 use crate::flow::triage::Next;
-use crate::flow::worktrees::Repo;
+use crate::flow::worktrees::{Cleanup, Kept, Repo};
 use crate::flow::{review_files, store};
 use crate::flows::apply::Msg as FlowMsg;
 use crate::flows::build::{Msg as BuildMsg, branch_of};
@@ -118,7 +118,8 @@ struct New<'a> {
 }
 
 /// Makes the flow session `new`, announced before its prompt `text` on the role's model. `Err`
-/// is why it could not be made; a prompt that fails makes the flow wait.
+/// is why it could not be made; a prompt that fails makes the flow wait, the session marked as
+/// never prompted (its Retry sends `text` again, not "Continue").
 fn start_session(client: &Client, env: &Env, flow: &FlowRecord, new: New, text: &str, send: &dyn Fn(Msg)) -> Result<(), String> {
     let New { role, dir, phase } = new;
     let key = key_of(flow);
@@ -126,6 +127,7 @@ fn start_session(client: &Client, env: &Env, flow: &FlowRecord, new: New, text: 
     let record = SessionRecord { id: session.clone(), role, dir: dir.to_owned(), ticket: None, state: "idle".to_owned() };
     send(Msg::Started { key: key.clone(), record, phase });
     if let Err(e) = client.prompt(&session, &env.model(role), text) {
+        send(Msg::Unprompted { key: key.clone(), session });
         send(Msg::Waiting { key, reason: e.to_string() });
     }
     Ok(())
@@ -167,8 +169,8 @@ fn retro(client: &Client, env: &Env, flow: &FlowRecord, send: &dyn Fn(Msg)) -> R
 
 /// A review round's fix session (S11): the comments file (written now, or the one a closed
 /// devflow left), the fix's branch and worktree, the session there, announced to the board, then
-/// prompted. Its failures fail the fix like a ticket's (D23); a comments file that was never
-/// written undoes the round.
+/// prompted. Its failures fail the fix like a ticket's (D23), the comments staying on the screen
+/// until their file is written; a comments file that was never written undoes the round.
 fn fix(client: &Client, env: &Env, flow: &FlowRecord, item: Item, comments: Option<&[Comment]>, out: &dyn Fn(Live)) {
     let key = key_of(flow);
     let id = item.id();
@@ -179,7 +181,10 @@ fn fix(client: &Client, env: &Env, flow: &FlowRecord, item: Item, comments: Opti
     let Item::Fix(round) = item else { return failed(None, t!("board.git.bad_name", name = id)) };
     let path = match comments {
         Some(comments) => match review_files::write_comments(&dir, round, comments) {
-            Ok(path) => path,
+            Ok(path) => {
+                out(Live::Review(Msg::CommentsSent { key: key.clone() }));
+                path
+            }
             Err(e) => return failed(None, e.to_string()),
         },
         None => dir.join(decide::comments_file(round)),
@@ -205,8 +210,29 @@ fn fix(client: &Client, env: &Env, flow: &FlowRecord, item: Item, comments: Opti
     let integration = integration_of(flow);
     let text = prompt::fix_prompt(&names(&env.skills_dir, &env.agents_dir, &dir, flow, &integration), &path, &worktree.branch);
     if let Err(e) = client.prompt(&session, &env.model(Role::Fix), &text) {
+        out(Live::Review(Msg::Unprompted { key: key.clone(), session: session.clone() }));
         failed(Some(session), e.to_string());
     }
+}
+
+/// The flow's end (D24) on `repo`: the done items no session works in cleaned up, the others
+/// kept and said so, then the integration worktree removed if clean and no active session works
+/// in it (S10).
+fn end_cleanup(repo: &Repo, end: review::End) -> Cleanup {
+    let busy = || t!("review.keep.active").to_owned();
+    let mut cleanup = repo.cleanup(&end.items);
+    cleanup.kept.extend(end.busy.into_iter().map(|what| Kept { what, reason: busy() }));
+    let integration = repo.integration_dir();
+    let same =
+        |dir: &PathBuf| *dir == integration || std::fs::canonicalize(dir).is_ok_and(|d| std::fs::canonicalize(&integration).is_ok_and(|i| d == i));
+    if end.active_dirs.iter().any(same) {
+        cleanup.kept.push(Kept { what: "integration".to_owned(), reason: busy() });
+        return cleanup;
+    }
+    let finished = repo.finish();
+    cleanup.removed.extend(finished.removed);
+    cleanup.kept.extend(finished.kept);
+    cleanup
 }
 
 /// `Some(reason)` when the base branch moved since devflow recorded it (S10): nothing new starts.
@@ -215,8 +241,9 @@ fn base_moved(repo: &Repo, flow: &FlowRecord) -> Result<Option<String>, String> 
 }
 
 /// A flow session's Idle (S11), read now: code review opens the review screen on the diff,
-/// diagnose's verdict is read from git and `FLOW.md`, retro marks the flow done in `FLOW.md`.
-fn idle(client: &Client, env: &Env, flow: &FlowRecord, session: &str, role: Role, send: &dyn Fn(Msg)) {
+/// diagnose's verdict is read from git and `FLOW.md` (a design change's planning session is the
+/// UI thread's to start), retro marks the flow done in `FLOW.md`.
+fn idle(env: &Env, flow: &FlowRecord, session: &str, role: Role, send: &dyn Fn(Msg)) {
     let key = key_of(flow);
     let dir = flow_dir(&flow.project, &flow.slug);
     if role == Role::Retro {
@@ -242,34 +269,31 @@ fn idle(client: &Client, env: &Env, flow: &FlowRecord, session: &str, role: Role
         }
         Err(e) => DiagnoseOutcome::Waiting(e.to_string()),
     };
-    match &outcome {
-        DiagnoseOutcome::Review => {
-            if let Err(e) = review_files::diagnose_done(&dir) {
-                send(Msg::Error { key: key.clone(), message: e.to_string() });
-            }
-        }
-        DiagnoseOutcome::Replan(diagnosis) => {
-            let text = prompt::replan_prompt(&env.skills_dir, &dir, &flow.slug, diagnosis);
-            let new = New { role: Role::Planning, dir: &flow.project, phase: Phase::Planning };
-            if let Err(reason) = start_session(client, env, flow, new, &text, send) {
-                send(Msg::Waiting { key: key.clone(), reason });
-            }
-        }
-        DiagnoseOutcome::Waiting(_) => {}
+    if outcome == DiagnoseOutcome::Review
+        && let Err(e) = review_files::diagnose_done(&dir)
+    {
+        send(Msg::Error { key: key.clone(), message: e.to_string() });
     }
     send(Msg::Diagnosed { key, session: session.to_owned(), outcome });
 }
 
-/// Ends a review worker's turn if it panics: the flow is never left starting for good.
+/// Ends a review worker's turn if it panics: the flow is never left starting for good, and a
+/// fix it was starting (`ticket`, marked running) fails instead of staying running.
 struct Unwound<'a> {
     out: &'a sleipnir_shell::Outbox<Live>,
     key: Key,
+    ticket: Option<String>,
 }
 
 impl Drop for Unwound<'_> {
     fn drop(&mut self) {
         if std::thread::panicking() {
-            self.out.send(Live::Review(Msg::Error { key: self.key.clone(), message: t!("board.worker_stopped").to_owned() }));
+            let message = t!("board.worker_stopped").to_owned();
+            if let Some(ticket) = self.ticket.take() {
+                let failed = BuildMsg::TicketFailed { key: self.key.clone(), ticket, session: None, reason: message.clone() };
+                self.out.send(Live::Build(failed));
+            }
+            self.out.send(Live::Review(Msg::Error { key: self.key.clone(), message }));
             self.out.send(Live::Review(Msg::Finished { key: self.key.clone() }));
         }
     }
@@ -287,9 +311,20 @@ pub(super) fn diagnose_next(msg: &FlowMsg) -> Option<Key> {
 impl Link {
     /// Runs `work` for flow `key` on a worker, its messages to the UI thread.
     fn review_worker(&self, name: &str, key: &Key, work: impl FnOnce(&Client, &dyn Fn(Live)) + Send + 'static) -> Result<(), String> {
+        self.guarded_worker(name, key, None, work)
+    }
+
+    /// [`Self::review_worker`] starting the fix `ticket`, which fails if the worker panics.
+    fn guarded_worker(
+        &self,
+        name: &str,
+        key: &Key,
+        ticket: Option<String>,
+        work: impl FnOnce(&Client, &dyn Fn(Live)) + Send + 'static,
+    ) -> Result<(), String> {
         let key = key.clone();
         self.try_call(name, move |client, out| {
-            let _guard = Unwound { out, key };
+            let _guard = Unwound { out, key, ticket };
             work(client, &|m| {
                 out.send(m);
             });
@@ -336,6 +371,34 @@ impl Link {
         }
     }
 
+    /// Diagnose found a design change (S11): the planning session, told the diagnosis, started
+    /// on a worker if [`review::may_replan`] lets it (one, however often the Idle is read). One
+    /// that cannot start makes the flow wait with why.
+    fn replan(&self, sessions: &mut Sessions, flows: &mut Flows, key: &Key, diagnosis: String, settings: &Settings, skills_dir: &Path) -> bool {
+        if !review::may_replan(&sessions.saved, flows, key) {
+            return false;
+        }
+        let Some(flow) = flow_of(&sessions.saved, key).cloned() else { return false };
+        let env = Env::new(&self.data_dir, settings, skills_dir);
+        let worker_key = key.clone();
+        let started = self.review_worker("devflow-review-replan", key, move |client, out| {
+            let send = |m: Msg| out(Live::Review(m));
+            let text = prompt::replan_prompt(&env.skills_dir, &flow_dir(&flow.project, &flow.slug), &flow.slug, &diagnosis);
+            let new = New { role: Role::Planning, dir: &flow.project, phase: Phase::Planning };
+            if let Err(reason) = start_session(client, &env, &flow, new, &text, &send) {
+                send(Msg::Waiting { key: worker_key.clone(), reason });
+            }
+            send(Msg::Finished { key: worker_key });
+        });
+        match started {
+            Ok(()) => {
+                flows.reviews.entry(key.clone()).or_default().starting = true;
+                false
+            }
+            Err(why) => flow_of_mut(&mut sessions.saved, key).map(|f| f.waiting = Some(why)).is_some(),
+        }
+    }
+
     /// Reads flow `key`'s diff on a worker; one asked while another runs follows it.
     fn load_diff(&self, sessions: &Sessions, flows: &mut Flows, key: &Key, select: bool) {
         let review = flows.reviews.entry(key.clone()).or_default();
@@ -357,7 +420,7 @@ impl Link {
     }
 
     /// A flow session's hand-off (S11): a failure makes the flow wait now; an Idle is read on a
-    /// worker. Whether `flows.json` changed.
+    /// worker, once (taken until the session runs again). Whether `flows.json` changed.
     pub(super) fn review_handoff(
         &self,
         sessions: &mut Sessions,
@@ -371,15 +434,17 @@ impl Link {
             return flow_of_mut(&mut sessions.saved, &key).map(|f| f.waiting = Some(reason)).is_some();
         }
         let Some(flow) = flow_of(&sessions.saved, &key).cloned() else { return false };
+        let review = flows.reviews.entry(key.clone()).or_default();
+        if review.taken.as_deref() == Some(session.as_str()) {
+            return false;
+        }
+        review.taken = Some(session.clone());
         if role == Role::CodeReview {
-            let review = flows.reviews.entry(key.clone()).or_default();
-            if review.load != Load::Loading {
-                review.load = Load::Loading;
-            }
+            review.load = Load::Loading;
         }
         let env = Env::new(&self.data_dir, settings, skills_dir);
-        let started = self.review_worker("devflow-review-handoff", &key, move |client, out| {
-            idle(client, &env, &flow, &session, role, &|m| out(Live::Review(m)));
+        let started = self.review_worker("devflow-review-handoff", &key, move |_, out| {
+            idle(&env, &flow, &session, role, &|m| out(Live::Review(m)));
         });
         // A hand-off that cannot run is not dropped: the flow waits with why, and Retry.
         match started {
@@ -405,7 +470,7 @@ impl Link {
         let key = key_of(&flow);
         let env = Env::new(&self.data_dir, settings, skills_dir);
         let worker_key = key.clone();
-        let started = self.review_worker("devflow-review-fix", &key, move |client, out| {
+        let started = self.guarded_worker("devflow-review-fix", &key, Some(item.id()), move |client, out| {
             fix(client, &env, &flow, item, comments.as_deref(), out);
             out(Live::Review(Msg::Finished { key: worker_key }));
         });
@@ -426,6 +491,9 @@ impl Link {
         if out.load {
             self.load_diff(sessions, flows, &key, false);
         }
+        if let Some(diagnosis) = out.replan {
+            saved |= self.replan(sessions, flows, &key, diagnosis, settings, skills_dir);
+        }
         if out.resume {
             saved |= self.resume_flow(sessions, flows, &key, settings, skills_dir);
             if flow_of(&sessions.saved, &key).is_some_and(|f| f.phase == Phase::Review) {
@@ -434,20 +502,14 @@ impl Link {
                 self.load_diff(sessions, flows, &key, false);
             }
         }
-        if let Some(items) = out.cleanup
+        if let Some(end) = out.cleanup
             && let Some(flow) = flow_of(&sessions.saved, &key).cloned()
         {
             let app_dir = self.data_dir.clone();
             let worker_key = key.clone();
             let started = self.review_worker("devflow-review-cleanup", &key, move |_, out| {
                 let cleanup = match Repo::new(&app_dir, &flow.project, &flow.slug) {
-                    Ok(repo) => {
-                        let mut cleanup = repo.cleanup(&items);
-                        let end = repo.finish();
-                        cleanup.removed.extend(end.removed);
-                        cleanup.kept.extend(end.kept);
-                        cleanup
-                    }
+                    Ok(repo) => end_cleanup(&repo, end),
                     Err(e) => return out(Live::Review(Msg::Error { key: worker_key, message: e.to_string() })),
                 };
                 out(Live::Review(Msg::Cleaned { key: worker_key, cleanup }));
@@ -509,7 +571,8 @@ impl Link {
     }
 
     /// The fixes a restart found left running with no session: their sessions are made again
-    /// (once: each is running again at once, holding its slot).
+    /// (once: each is running again at once, holding its slot). Ungated: each already held its
+    /// slot; a user's Retry passes [`board::may_start_agent`] first.
     pub(super) fn restart_fixes(
         &self,
         sessions: &mut Sessions,
@@ -587,7 +650,8 @@ impl Link {
     }
 
     /// "Send to fix session": the gate, then the next round's fix record (running, holding its
-    /// slot) and its session on a worker, with the comments; they leave the screen once sent.
+    /// slot) and its session on a worker, with the comments; they leave the screen once their
+    /// file is written.
     fn send_to_fix(&self, sessions: &mut Sessions, flows: &mut Flows, key: &Key, at: usize, settings: &Settings, skills_dir: &Path) -> bool {
         let review = flows.reviews.entry(key.clone()).or_default();
         if !review::may_send(&sessions.saved.flows[at], Some(review)) {
@@ -601,8 +665,7 @@ impl Link {
                 return false;
             }
         };
-        review.comments = sleipnir_editor::diff::comments::Comments::new();
-        review.sync();
+        review.sending = review.comments.iter().map(|c| c.id.clone()).collect();
         let flow = sessions.saved.flows[at].clone();
         if let Err(why) = self.start_fix(flows, flow, item, Some(comments), settings, skills_dir) {
             board::apply(
@@ -615,8 +678,9 @@ impl Link {
     }
 
     /// A fix's Retry when it has no session (its comments file, worktree or session could not be
-    /// made): its session is started again, since nothing else starts a fix. `None` when the
-    /// Retry is not such a one (the board takes it).
+    /// made): its session is started again, since nothing else starts a fix, if the base branch
+    /// has not moved and a slot is free (else the board says why). `None` when the Retry is not
+    /// such a one (the board takes it).
     pub(super) fn retry_fix_without_session(
         &self,
         sessions: &mut Sessions,
@@ -630,6 +694,12 @@ impl Link {
         let flow = flow_of(&sessions.saved, key)?;
         if board::retry_session(flow, ticket).is_some() {
             return None;
+        }
+        let at = sessions.saved.flows.iter().position(|f| f.project == key.0 && f.slug == key.1)?;
+        let board = flows.boards.entry(key.clone()).or_default();
+        board.error = board::may_start_agent(&sessions.saved.flows, at).err();
+        if board.error.is_some() {
+            return Some(false);
         }
         Some(self.restart_fixes(sessions, flows, key, vec![item], settings, skills_dir))
     }

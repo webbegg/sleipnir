@@ -95,6 +95,10 @@ pub struct FlowRecord {
     /// design-change line numbered above it counts. Not written when 0.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub diagnose_log: u32,
+    /// The sessions devflow made whose first role prompt the server refused (S11, D26): a Retry
+    /// gives them their role prompt, not "Continue". Not written when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unprompted: Vec<String>,
 }
 
 fn is_false(b: &bool) -> bool {

@@ -97,6 +97,7 @@ fn devflow_review_diagnose_prompt_has_the_branch_rules_and_the_design_change_rul
             "- L<n> (diagnosis): design change: <reason>",
             "## Log",
             "stop without committing",
+            "leave the worktree clean for a design change too",
         ],
     );
 }

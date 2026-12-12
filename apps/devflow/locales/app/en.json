@@ -261,6 +261,7 @@
   "review.retro": "Run retro",
   "review.base_moved.detail": "Devflow starts nothing until you choose. Use new base records where {{branch}} is now and goes on.",
   "review.removed": "Removed {{what}}",
+  "review.keep.active": "a session still works in it",
   "review.diff.waiting": "The diff shows here when code review is done.",
   "review.diff.loading": "Reading the diff…",
   "review.diff.failed": "Couldn't read the integration branch's diff"

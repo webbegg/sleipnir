@@ -1,12 +1,13 @@
 //! The flow view's Review tab (S11): where review stands (code review running, the review
 //! screen, retro, done), the open fix with its state and Retry, "Send to fix session", "Run
-//! retro", "the base branch moved" with Use new base, what went wrong, what the flow's end kept,
+//! retro", "the base branch moved" with Use new base, what went wrong (here or on the board, which
+//! plans, merges and retries the fixes), what the flow's end kept,
 //! and the integration branch's diff in `DiffViewer` with line comments: "+" by a line opens the
 //! composer under it, a saved comment shows as a card that can be removed.
 //!
 //! Keys: `devflow-review` with `-head` (`-state`, `-open-session`, `-send`, `-retro`),
 //! `-retro-why`, `-fix` (`-fix-state`, `-fix-branch`, `-fix-retry`, `-fix-resolve`),
-//! `-base-moved` (`-new-base`), `-error`, `-kept-<i>`, `-removed`, the diff's frame
+//! `-base-moved` (`-new-base`), `-error`, `-board-error`, `-plan-error`, `-kept-<i>`, `-removed`, the diff's frame
 //! `-frame` holding the viewer `devflow-review-diff` (its comments `devflow-review-comment-<id>`
 //! and composer `devflow-review-composer`), `-waiting`, `-loading` and `-diff-error`.
 
@@ -19,6 +20,7 @@ use sleipnir_ui::elements::{Button, ButtonVariant, ControlSize};
 use sleipnir_ui::feedback::alert::Alert;
 use sleipnir_ui::foundations::{RADIUS, SPACE, TextRole, Theme, Tone};
 
+use super::build::Board;
 use super::review::{self, Load, Review};
 use super::{Action, Key, flow_of};
 use crate::config::Role;
@@ -62,7 +64,7 @@ pub fn view(t: Theme, s: &App, key: &Key) -> El {
     if let Some(fix) = fix_line(t, key, record) {
         out = out.child(fix);
     }
-    out = out.children(notices(t, key, record, review));
+    out = out.children(notices(t, key, record, review, st.flows.boards.get(key)));
     // At Done the integration worktree is gone: a diff not read before is not read now.
     let unread = review.is_none_or(|r| r.load == Load::Idle);
     if record.phase == Phase::Done && unread {
@@ -171,8 +173,9 @@ fn fix_line(t: Theme, key: &Key, record: &FlowRecord) -> Option<El> {
     Some(out)
 }
 
-/// The base branch moved, an error, and what the flow's end removed and kept.
-fn notices(t: Theme, key: &Key, record: &FlowRecord, review: Option<&Review>) -> Vec<El> {
+/// The base branch moved, an error (the review's, the board's, a plan that cannot be made), and
+/// what the flow's end removed and kept.
+fn notices(t: Theme, key: &Key, record: &FlowRecord, review: Option<&Review>, board: Option<&Board>) -> Vec<El> {
     let mut out = Vec::new();
     if record.waiting.as_deref() == Some(board::base_moved_reason()) {
         let alert = Alert::new("devflow-review-base-alert", t!("board.base_moved"))
@@ -185,6 +188,12 @@ fn notices(t: Theme, key: &Key, record: &FlowRecord, review: Option<&Review>) ->
             .build(t.k)
             .key("devflow-review-new-base");
         out.push(col().key("devflow-review-base-moved").w_full().gap(SPACE.sm).child(alert).child(row().child(button)));
+    }
+    if let Some(error) = board.and_then(|b| b.error.as_ref()) {
+        out.push(Alert::new("devflow-review-board-error", error.clone()).tone(Tone::Danger).build(t));
+    }
+    if let Some(error) = board.and_then(|b| b.plan_error.as_ref()) {
+        out.push(Alert::new("devflow-review-plan-error", super::board_view::plan_error_text(error)).tone(Tone::Warning).build(t));
     }
     let Some(review) = review else { return out };
     if let Some(error) = &review.error {

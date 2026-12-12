@@ -272,6 +272,19 @@ pub fn may_retry(flows: &[FlowRecord], at: usize, session: &str) -> Result<(), S
     Ok(())
 }
 
+/// Whether a new ticket agent may start in flow `at` now, outside the plan (a user's Retry of a
+/// fix that never got a session): the base branch has not moved and a slot is free. `Err` says
+/// why not.
+pub fn may_start_agent(flows: &[FlowRecord], at: usize) -> Result<(), String> {
+    if flows.get(at).is_some_and(base_wait) {
+        return Err(crate::t!("board.hold.base_moved").to_owned());
+    }
+    if free_slots(flows) == 0 {
+        return Err(crate::t!("board.cap_full", cap = CAP));
+    }
+    Ok(())
+}
+
 /// After a restart, the tickets a closed devflow left in Running: one with no ticket session goes
 /// back to ready (the plan starts it again), one whose newest session failed or was interrupted
 /// fails, and one whose newest session is idle is returned `(session, ticket, role)`, for its

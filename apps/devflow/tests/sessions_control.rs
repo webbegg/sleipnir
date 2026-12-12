@@ -219,7 +219,10 @@ fn devflow_sessions_retry_table() {
         ("POST /api/session/s1/model", 200, json!(null)),
         ("POST /api/session/s1/prompt", 200, json!(null)),
     ]);
-    assert_eq!(control::retry(&api.client, "s1", "claude-agent/opus", dir, "role prompt", |_| {}).unwrap(), Retried::Again { interrupted: false });
+    assert_eq!(
+        control::retry(&api.client, "s1", "claude-agent/opus", dir, "role prompt", false, |_| {}).unwrap(),
+        Retried::Again { interrupted: false }
+    );
     assert_eq!(api.writes().iter().map(|s| s.route.as_str()).collect::<Vec<_>>(), ["POST /api/session/s1/model", "POST /api/session/s1/prompt"]);
     assert_eq!(prompt_of(&api, "POST /api/session/s1/prompt").unwrap()["text"], CONTINUE);
     assert_eq!(prompt_of(&api, "POST /api/session/s1/model").unwrap()["model"], json!({ "id": "opus", "providerID": "claude-agent" }));
@@ -232,7 +235,10 @@ fn devflow_sessions_retry_table() {
         ("POST /api/session/s1/model", 200, json!(null)),
         ("POST /api/session/s1/prompt", 200, json!(null)),
     ]);
-    assert_eq!(control::retry(&api.client, "s1", "claude-agent/sonnet", dir, "role prompt", |_| {}).unwrap(), Retried::Again { interrupted: true });
+    assert_eq!(
+        control::retry(&api.client, "s1", "claude-agent/sonnet", dir, "role prompt", false, |_| {}).unwrap(),
+        Retried::Again { interrupted: true }
+    );
     assert_eq!(api.writes()[0].route, "POST /api/session/s1/interrupt");
 
     // A gone one: a new session in its folder, with its role prompt; a planning one says resume.
@@ -245,7 +251,7 @@ fn devflow_sessions_retry_table() {
     // The new id is handed over before the prompt, so the new run's events find it (B3).
     let mut writes_at_new = Vec::new();
     let on_new = |new: &str| writes_at_new = api.writes().into_iter().map(|s| format!("{new}: {}", s.route)).collect();
-    assert_eq!(control::retry(&api.client, "s1", "claude-agent/opus", Path::new("/p"), &planning, on_new).unwrap(), Retried::New("s9".into()));
+    assert_eq!(control::retry(&api.client, "s1", "claude-agent/opus", Path::new("/p"), &planning, false, on_new).unwrap(), Retried::New("s9".into()));
     assert_eq!(writes_at_new, ["s9: POST /api/session"]);
     assert_eq!(prompt_of(&api, "POST /api/session").unwrap()["location"]["directory"], "/p");
     let text = prompt_of(&api, "POST /api/session/s9/prompt").unwrap()["text"].as_str().unwrap().to_owned();

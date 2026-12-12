@@ -155,6 +155,25 @@ fn devflow_review_the_diff_is_the_integration_branch_against_the_base_sha() {
     }
 }
 
+#[test]
+fn devflow_review_the_diff_after_a_new_base_holds_only_the_integration_branchs_own_changes() {
+    let fx = fixture();
+    let repo = fx.repo();
+    repo.start_build("main").unwrap();
+    commit(&repo.integration_dir(), "a.txt", "one\n");
+    // The user commits on main during review, then "Use new base" re-records the sha.
+    commit(&fx.project, "later.txt", "on main\n");
+    let new_base = repo.base_sha("main").unwrap();
+    // A user's config that drops or renames the a/ b/ prefixes is not used.
+    git(&fx.project, &["config", "diff.noprefix", "true"]);
+    git(&fx.project, &["config", "diff.mnemonicPrefix", "true"]);
+    let diff = repo.diff(&new_base).unwrap();
+    assert!(!diff.contains("later.txt"), "the new base's own commits are not shown as removed: {diff}");
+    assert!(diff.starts_with("diff --git a/a.txt b/a.txt\n"), "{diff}");
+    // Diagnose's count is still the integration branch's own commits after a new base.
+    assert!(repo.diagnose_facts(&new_base).unwrap().ahead);
+}
+
 // --- the bug route ---
 
 #[test]

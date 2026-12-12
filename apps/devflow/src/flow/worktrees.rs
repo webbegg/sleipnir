@@ -320,10 +320,13 @@ impl Repo {
         if hex { Ok(sha) } else { Err(bad_name(sha)) }
     }
 
-    /// The review screen's diff: `git diff <base_sha> devflow/<slug>/integration`, the
-    /// integration branch's committed tip against the recorded fixed point, run in the
-    /// integration worktree (what is uncommitted there is not in it). No colour, no external
-    /// diff program and no text conversion, whatever the user's config says.
+    /// The review screen's diff: `git diff <base_sha>...devflow/<slug>/integration`, the
+    /// integration branch's committed tip against its merge base with the recorded sha (so after
+    /// "Use new base", or a replan that kept the branch, the base's own new commits are not
+    /// shown as removed: only the branch's changes, as the code-review prompt reads them), run in
+    /// the integration worktree (what is uncommitted there is not in it). No colour, no external
+    /// diff program, no text conversion, `a/` and `b/` prefixes and paths from the top, whatever
+    /// the user's config says.
     pub fn diff(&self, base_sha: &str) -> Result<String> {
         let sha = self.checked_sha(base_sha)?;
         let dir = self.integration_dir();
@@ -331,7 +334,17 @@ impl Repo {
             return Err(GitError(crate::t!("board.git.no_worktree", path = dir.display())));
         }
         let branch = format!("refs/heads/{}", self.integration_branch());
-        self.git(&dir).a("diff").a("--no-color").a("--no-ext-diff").a("--no-textconv").a(sha).a(branch).a("--").raw()
+        self.git(&dir)
+            .a("diff")
+            .a("--no-color")
+            .a("--no-ext-diff")
+            .a("--no-textconv")
+            .a("--src-prefix=a/")
+            .a("--dst-prefix=b/")
+            .a("--no-relative")
+            .a(format!("{sha}...{branch}"))
+            .a("--")
+            .raw()
     }
 
     /// What the diagnose session's Idle reads from git: whether the integration branch has

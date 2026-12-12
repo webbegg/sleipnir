@@ -69,9 +69,13 @@ pub fn dismiss_form(client: &Client, session: &str, form: &str) -> Result<(), St
 
 /// A user's run started on `session` (S5): its ticket, if waiting or failed, goes back to
 /// running; its flow, if waiting, goes on with its phase. Returns whether anything changed.
+/// A session that never got its role prompt has had one now (it runs).
 pub fn back_to_running(flow: &mut FlowRecord, session: &str) -> bool {
-    let Some(record) = flow.sessions.iter().find(|s| s.id == session) else { return false };
-    match record.ticket.clone() {
+    let Some(ticket) = flow.sessions.iter().find(|s| s.id == session).map(|s| s.ticket.clone()) else { return false };
+    let before = flow.unprompted.len();
+    flow.unprompted.retain(|s| s != session);
+    let prompted = flow.unprompted.len() != before;
+    let resumed = match ticket {
         Some(ticket) => match flow.tickets.iter_mut().find(|t| t.id == ticket) {
             Some(t) if matches!(t.state, TicketState::Waiting | TicketState::Failed) => {
                 t.state = TicketState::Running;
@@ -81,7 +85,8 @@ pub fn back_to_running(flow: &mut FlowRecord, session: &str) -> bool {
             _ => false,
         },
         None => flow.waiting.take().is_some(),
-    }
+    };
+    prompted || resumed
 }
 
 /// How a Retry went (D26).
@@ -95,15 +100,24 @@ pub enum Retried {
 
 /// Retry (D26) on role session `session`: if the server still has it, interrupts it if it runs,
 /// then prompts it [`CONTINUE`] on `model` (the role's model from the settings now, so a changed
-/// model takes effect), keeping its context. If it is gone, starts a new session in `dir` with
+/// model takes effect), keeping its context; or `role_prompt` if it never got it (`unprompted`:
+/// its first prompt was refused). If it is gone, starts a new session in `dir` with
 /// `role_prompt` on `model`.
-pub fn retry(client: &Client, session: &str, model: &str, dir: &Path, role_prompt: &str, on_new: impl FnOnce(&str)) -> Result<Retried, Error> {
+pub fn retry(
+    client: &Client,
+    session: &str,
+    model: &str,
+    dir: &Path,
+    role_prompt: &str,
+    unprompted: bool,
+    on_new: impl FnOnce(&str),
+) -> Result<Retried, Error> {
     if client.session_exists(session)? {
         let interrupted = client.active()?.iter().any(|s| s == session);
         if interrupted {
             client.interrupt(session)?;
         }
-        client.prompt(session, model, CONTINUE)?;
+        client.prompt(session, model, if unprompted { role_prompt } else { CONTINUE })?;
         return Ok(Retried::Again { interrupted });
     }
     let new = client.create_session(dir)?;

@@ -6,8 +6,9 @@
 
 use std::path::PathBuf;
 
-use rune::Runtime;
+use rune::{Runtime, TextEdit};
 use sleipnir_devflow::config::Role;
+use sleipnir_devflow::flow::board::FrontierError;
 use sleipnir_devflow::flow::review::DiagnoseOutcome;
 use sleipnir_devflow::flow::worktrees::{Cleanup, Kept};
 use sleipnir_devflow::flows::review::{self, FlowHandoff, How, Load, Msg, Resume, Retry, Review};
@@ -161,6 +162,41 @@ fn devflow_review_diagnose_whose_base_moved_offers_use_new_base_in_its_status() 
     assert!(!shown(&rt, "devflow-flow-tabs-tab-review") && !shown(&rt, "devflow-flow-retry"), "{:?}", texts(&rt));
     click(&mut rt, "devflow-flow-new-base");
     assert_eq!(st(&rt).flows.actions, [Action::UseNewBase(scenes::key())]);
+}
+
+#[test]
+fn devflow_review_the_review_tab_shows_the_boards_error_and_plan_error() {
+    let mut rt = scene();
+    change(&mut rt, |st| {
+        let board = st.flows.boards.entry(scenes::key()).or_default();
+        board.error = Some("4 agents are already working. Try again when one of them is done.".into());
+        board.plan_error = Some(FrontierError::Duplicates(vec![2]));
+    });
+    assert_eq!(st(&rt).flows.tab, Tab::Review);
+    for key in ["devflow-review-board-error", "devflow-review-plan-error"] {
+        assert!(shown(&rt, key), "{key}: {:?}", texts(&rt));
+    }
+    for text in ["4 agents are already working", "More than one ticket is numbered 02"] {
+        assert!(has_text(&rt, text), "{text}: {:?}", texts(&rt));
+    }
+}
+
+#[test]
+fn devflow_review_a_blank_comment_is_not_saved() {
+    let mut rt = scene();
+    change(&mut rt, |st| {
+        let review = st.flows.reviews.get_mut(&scenes::key()).unwrap();
+        review.comments.open(LineRange::line(0, LineRef::new(Side::New, 3)));
+        let mut draft = TextEdit::default();
+        draft.insert("   \n ");
+        review.draft = draft;
+        review.sync();
+    });
+    let before = st(&rt).flows.reviews[&scenes::key()].comments.len();
+    assert!(shown(&rt, "devflow-review-composer-save"), "{:?}", texts(&rt));
+    click(&mut rt, "devflow-review-composer-save");
+    settle(&mut rt);
+    assert_eq!(st(&rt).flows.reviews[&scenes::key()].comments.len(), before, "nothing saved");
 }
 
 #[test]
@@ -373,7 +409,7 @@ fn devflow_review_retro_done_marks_the_flow_done_and_cleans_up_what_is_merged() 
     let out = review::apply(&mut sessions, &mut flows, Msg::RetroDone { key: key.clone(), note: None });
     assert_eq!(sessions.saved.flows[0].phase, Phase::Done);
     assert!(out.save);
-    let ids: Vec<String> = out.cleanup.unwrap().iter().map(|i| i.id()).collect();
+    let ids: Vec<String> = out.cleanup.unwrap().items.iter().map(|i| i.id()).collect();
     assert_eq!(ids, ["t01", "t02", "fix"]);
     // Twice: nothing more.
     let again = review::apply(&mut sessions, &mut flows, Msg::RetroDone { key, note: None });

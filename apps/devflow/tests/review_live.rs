@@ -25,8 +25,8 @@ use sleipnir_devflow::flow::worktrees::Repo;
 use sleipnir_devflow::flows::review::{self, Load};
 use sleipnir_devflow::flows::{Action, Flows, Key, Screen, Tab};
 use sleipnir_devflow::live_sessions::{self, Link};
-use sleipnir_devflow::session::Sessions;
 use sleipnir_devflow::session::saved::{self, FlowRecord, Phase, Saved, SessionRecord, TicketRecord, TicketState};
+use sleipnir_devflow::session::{RunState, Sessions};
 use sleipnir_devflow::terminal::Terminals;
 use sleipnir_editor::diff::{LineRange, LineRef, Side};
 
@@ -554,5 +554,133 @@ fn devflow_review_live_a_restart_with_a_fix_left_running_and_no_session_starts_i
     let text = prompt_of(&api, &new.id);
     assert!(text.contains("review-comments.md") && text.contains("`devflow/export-csv/fix`"), "{text}");
     assert_eq!(new.dir, rig.repo().ticket_dir(Item::Fix(1)), "the same worktree");
+    rig.link.close();
+}
+
+/// Every session of the rig's flow exports as an empty transcript.
+fn empty_pages(api: &FakeApi, rig: &Rig) {
+    let page = json!({ "data": [], "cursor": { "next": null } });
+    for s in rig.flow().sessions.clone() {
+        api.set(&format!("GET /api/session/{}/message?limit=200&order=asc", s.id), 200, page.clone());
+    }
+}
+
+fn drain_a_while(rig: &mut Rig) {
+    for _ in 0..20 {
+        rig.drain();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn devflow_review_live_retry_after_a_refused_first_prompt_sends_the_role_prompt_not_continue() {
+    let (tmp, api) = (Tmp::new(), FakeApi::new(&[]).with_sessions());
+    let (_dir, mut rig) = reviewed(&tmp, &api);
+    empty_pages(&api, &rig);
+    let made = api.routes().iter().filter(|r| *r == "POST /api/session").count();
+    let retro = format!("s{}", made + 1);
+    let prompt = format!("POST /api/session/{retro}/prompt");
+    api.set(&prompt, 500, json!("overloaded"));
+    rig.act(Action::RunRetro(rig.key.clone()), "retro to start");
+    assert_eq!(rig.of(Role::Retro).id, retro);
+    assert!(rig.flow().waiting.is_some() && rig.flow().phase == Phase::Retro, "the refused prompt makes the flow wait: {:#?}", rig.flow());
+    // The server still has the session: Retry gives it its role prompt, not "Continue".
+    api.set(&prompt, 200, Value::Null);
+    api.set(&format!("GET /api/session/{retro}"), 200, json!({ "data": { "id": retro } }));
+    api.set("GET /api/session/active", 200, json!({ "data": {} }));
+    rig.flows.actions.push(Action::RetryFlow(rig.key.clone()));
+    rig.until("the retry's prompt", |_| api.routes().iter().filter(|r| **r == prompt).count() == 2);
+    let text = prompt_of(&api, &retro);
+    assert!(text.contains("present the candidates and change nothing"), "{text}");
+    assert_eq!(rig.flow().phase, Phase::Retro, "not done before retro ran");
+    // Its run's Idle only now ends the flow.
+    rig.run(&retro, "succeeded", json!({}));
+    rig.until("the flow's end", |r| r.flow().phase == Phase::Done);
+    assert!(rig.flow().unprompted.is_empty(), "{:#?}", rig.flow());
+    rig.link.close();
+}
+
+#[test]
+fn devflow_review_live_a_second_idle_on_a_diagnose_that_logged_a_design_change_starts_one_planning_session() {
+    let (tmp, api) = (Tmp::new(), FakeApi::new(&[]).with_sessions());
+    let (dir, mut rig) = diagnosing(&tmp, &api);
+    let diagnose = rig.of(Role::Diagnose).id;
+    let path = dir.join(".scratch/export-csv/FLOW.md");
+    let text = std::fs::read_to_string(&path).unwrap() + "- L2 (diagnosis): design change: exports need a new setting\n";
+    std::fs::write(path, text).unwrap();
+    rig.run(&diagnose, "succeeded", json!({}));
+    // The same Idle again (a resync), before the first reading lands.
+    rig.link.handoffs(&mut rig.sessions, &mut rig.flows, vec![(diagnose.clone(), RunState::Idle)], &rig.settings, Path::new("/skills"));
+    rig.until("planning", |r| r.flow().phase == Phase::Planning);
+    rig.settle("the replan");
+    drain_a_while(&mut rig);
+    let planning: Vec<&str> = rig.flow().sessions.iter().filter(|s| s.role == Role::Planning && s.id != "p1").map(|s| s.id.as_str()).collect();
+    assert_eq!(planning.len(), 1, "one planning session: {:#?}", rig.flow());
+    assert_eq!(api.routes().iter().filter(|r| *r == "POST /api/session").count(), 2, "diagnose and one planning");
+    rig.link.close();
+}
+
+#[test]
+fn devflow_review_live_at_done_a_worktree_an_active_session_works_in_is_kept() {
+    let (tmp, api) = (Tmp::new(), FakeApi::new(&[]).with_sessions());
+    let (_dir, mut rig) = reviewed(&tmp, &api);
+    empty_pages(&api, &rig);
+    rig.act(Action::RunRetro(rig.key.clone()), "retro to start");
+    let retro = rig.of(Role::Retro).id;
+    // The user steered merged t01's implementer and the code-review session: both work.
+    let (s1, cr) = (rig.of(Role::Implementer).id, rig.of(Role::CodeReview).id);
+    rig.event("session.execution.started", json!({ "sessionID": s1 }));
+    rig.event("session.execution.started", json!({ "sessionID": cr }));
+    rig.run(&retro, "succeeded", json!({}));
+    rig.until("the flow's end", |r| r.flows.reviews.get(&r.key).is_some_and(|v| v.cleanup.is_some()));
+    let repo = rig.repo();
+    assert!(repo.ticket_dir(1).is_dir(), "t01's worktree survives");
+    assert!(repo.integration_dir().is_dir(), "the integration worktree survives");
+    let cleanup = rig.flows.reviews[&rig.key].cleanup.clone().unwrap();
+    let kept: Vec<&str> = cleanup.kept.iter().map(|k| k.what.as_str()).collect();
+    assert_eq!((kept, cleanup.removed.is_empty()), (vec!["t01", "integration"], true), "{cleanup:?}");
+    rig.link.close();
+}
+
+#[test]
+fn devflow_review_live_retry_on_a_sessionless_failed_fix_is_refused_while_the_cap_is_full() {
+    let (tmp, api) = (Tmp::new(), FakeApi::new(&[]).with_sessions());
+    let dir = project(&tmp, &tickets_done(), false);
+    let data = Tmp::new();
+    let tickets = vec![TicketRecord { id: "fix".into(), state: TicketState::Failed, reason: Some("no worktree".into()) }];
+    let saved = in_review(&data, &dir, 1, tickets, Vec::new());
+    std::fs::write(dir.join(".scratch/export-csv/review-comments.md"), "- a.txt:1: Say two.\n").unwrap();
+    let mut rig = Rig::restart(&api, &dir, data, &saved);
+    rig.settle("the restore");
+    // Another flow's four agents hold every slot.
+    let busy = (1..=4).map(|n| TicketRecord { id: format!("t0{n}"), state: TicketState::Running, reason: None }).collect();
+    let other = FlowRecord {
+        project: dir.join("other"),
+        slug: "other".into(),
+        base_branch: "main".into(),
+        phase: Phase::Build,
+        tickets: busy,
+        ..FlowRecord::default()
+    };
+    rig.sessions.saved.flows.push(other);
+    rig.act(Action::RetryTicket(rig.key.clone(), "fix".into()), "the retry");
+    drain_a_while(&mut rig);
+    assert_eq!(rig.state("fix"), TicketState::Failed);
+    assert!(rig.newest(Role::Fix).is_none(), "no fix session: {:#?}", rig.flow());
+    let error = rig.flows.boards.get(&rig.key).and_then(|b| b.error.clone());
+    assert_eq!(error.as_deref(), Some("4 agents are already working. Try again when one of them is done."));
+    rig.link.close();
+}
+
+#[test]
+fn devflow_review_live_comments_stay_when_their_file_cannot_be_written() {
+    let (tmp, api) = (Tmp::new(), FakeApi::new(&[]).with_sessions());
+    let (dir, mut rig) = reviewed(&tmp, &api);
+    std::fs::create_dir_all(dir.join(".scratch/export-csv/review-comments.md")).unwrap();
+    rig.comment(1, "Say two as well.");
+    rig.act(Action::SendToFix(rig.key.clone()), "the fix");
+    rig.until("the fix fails", |r| r.state("fix") == TicketState::Failed);
+    assert_eq!(rig.flows.reviews[&rig.key].comments.len(), 1, "the comments are kept");
+    assert!(rig.newest(Role::Fix).is_none());
     rig.link.close();
 }

@@ -343,9 +343,11 @@ impl Link {
                     let Some(model) = model_of(sessions, settings, &session) else { continue };
                     let Some((dir, role_prompt)) = retry_inputs(sessions, skills_dir, &session) else { continue };
                     sessions.resumes.prompted(&session);
+                    // One whose first prompt was refused gets its role prompt, not "Continue".
+                    let unprompted = sessions.saved.flows.iter().any(|f| f.unprompted.contains(&session));
                     self.call("devflow-retry", move |client, out| {
                         let old = session.clone();
-                        control::retry(client, &session, &model, &dir, &role_prompt(), |new| {
+                        control::retry(client, &session, &model, &dir, &role_prompt(), unprompted, |new| {
                             out.send(Msg::Replaced { old, new: new.to_owned() });
                         })?;
                         Ok(())
