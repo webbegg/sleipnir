@@ -329,7 +329,7 @@ impl User {
                     if board::may_retry(flows_list, at, &session).is_ok() {
                         log.finding("ticket", format!("ticket {} is {:?} ({reason}); retrying it once", t.id, t.state));
                         self.retried.insert(t.id.clone(), Acted::default());
-                        clicks.push(Action::RetryTicket(key.clone(), session));
+                        clicks.push(Action::RetryTicket(key.clone(), t.id.clone()));
                     }
                 }
             }

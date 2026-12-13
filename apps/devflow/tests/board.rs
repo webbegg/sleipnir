@@ -90,6 +90,15 @@ fn devflow_board_start_build_enablement_as_table() {
     assert_eq!(Refusal::Duplicates(vec![1, 3]).to_string(), "More than one ticket is numbered 1, 3, and their branches would collide");
 }
 
+/// The live run's tickets wrote `Blocked by: 01.` inside a paragraph, not the template's own
+/// `**Blocked by:**` line, so every ticket read as unblocked and all three started at once.
+#[test]
+fn devflow_board_start_build_refuses_tickets_without_a_blocked_by_line() {
+    let set = tickets(&[(1, "None"), (2, ""), (3, "  ")]);
+    assert_eq!(board::can_start_build(&doc_with_tickets("done"), &set), Err(Refusal::NoBlockedBy(vec![2, 3])));
+    assert_eq!(Refusal::NoBlockedBy(vec![2, 3]).to_string(), "Tickets 2, 3 have no **Blocked by:** line, so the build can't tell what each waits on");
+}
+
 #[test]
 fn devflow_board_ticket_ids_are_t_and_two_digits() {
     for (n, id) in [(1, "t01"), (12, "t12"), (100, "t100")] {
