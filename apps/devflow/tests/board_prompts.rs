@@ -77,7 +77,11 @@ fn devflow_board_the_merger_prompt_points_at_merger_md_and_names_the_branch() {
 fn devflow_board_the_sidecar_config_asks_before_git_push_and_keeps_its_other_rules() {
     let content = serve::config_content(Path::new("/s/skills"), Path::new("/s/agents"));
     let config: serde_json::Value = serde_json::from_str(&content).unwrap();
-    assert_eq!(config["permission"]["bash"], serde_json::json!({ "git push*": "ask" }));
+    assert_eq!(
+        config["permission"]["bash"],
+        serde_json::json!({ "git push*": "ask", "git -C * push *": "ask", "git -c * push *": "ask" }),
+        "`git push`, and `git -C <dir> push` or `git -c <k=v> push`"
+    );
     let rules = config["permission"]["external_directory"].as_object().unwrap();
     assert_eq!(rules.len(), 3, "the external_directory rules are as before");
     assert_eq!(rules["/s/skills/**"], "allow");

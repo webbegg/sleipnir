@@ -42,8 +42,22 @@ pub fn serve_env(password: &str, skills_dir: &Path, agents_dir: &Path) -> Vec<(S
 
 /// The inline opencode config: the `external_directory` permission allowed for the skills, the
 /// pack's agents and any project's `.scratch`, so sessions in worktrees can read them, and
-/// `git push*` asked about (S10's branch safety; the server shows it as action `shell`). The
+/// `git push` asked about (S10's branch safety; the server shows it as action `shell`). The
 /// rest stays at opencode's defaults. (T6 checks the shape against the pinned server.)
+///
+/// How the server matches a `bash` pattern (opencode 2.4): against each simple command of the
+/// line on its own, as typed (`a && git push` gives `git push`), the whole command matched; `*`
+/// is any run of characters, spaces included, `?` one character, and a pattern ending in ` *`
+/// also matches the command without that tail. So:
+/// - `git push*` catches `git push`, `git push origin main`;
+/// - `git -C * push *` catches `git -C <dir> push …`, also with more options between
+///   (`git -C d -c k=v push`), and `git -c * push *` the same led by `-c <k=v>`;
+/// - not caught: other options first (`git --git-dir=x push`, `git --no-pager push`), a path
+///   or wrapper before `git` (`/usr/bin/git push`, `env git push`), an alias (`git p`);
+/// - also asked, though no push: a `git -C`/`-c` command with a later word `push` of its own
+///   (`git -C d log --grep push`).
+///
+/// The prompts forbid pushing anyway; this is the net under them, not a sandbox.
 pub fn config_content(skills_dir: &Path, agents_dir: &Path) -> String {
     let skills = format!("{}/**", trim_slash(skills_dir));
     let agents = format!("{}/**", trim_slash(agents_dir));
@@ -54,7 +68,7 @@ pub fn config_content(skills_dir: &Path, agents_dir: &Path) -> String {
                 agents: "allow",
                 "*/.scratch/*": "allow",
             },
-            "bash": { "git push*": "ask" },
+            "bash": { "git push*": "ask", "git -C * push *": "ask", "git -c * push *": "ask" },
         }
     })
     .to_string()

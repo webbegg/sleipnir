@@ -155,6 +155,10 @@ pub struct Flows {
     /// The flows devflow does not know whose Resume is in flight: a second press is ignored until
     /// the worker's result is applied or fails.
     pub resuming: BTreeSet<Key>,
+    /// The research and planning sessions whose Idle was handed off (S5, S7): a second Idle of one
+    /// (a resync) is not read again, and what was read applies only while the session is here,
+    /// until it runs again (a steer, a Retry).
+    pub taken: BTreeSet<String>,
     /// The boards of the flows the live side brought into Build (the planning hand-off, Resume,
     /// a restore): a flow in Build shows its Board tab once it has one (S10).
     pub boards: BTreeMap<Key, build::Board>,

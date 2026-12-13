@@ -4,7 +4,7 @@
 //! Both read or write the disk (and run `git`): call them from a worker.
 
 use std::fmt;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -79,8 +79,12 @@ pub fn check_base(dir: &Path, base: &str) -> Result<(), String> {
 }
 
 /// Whether the repo in `dir` has branches `devflow/<slug>/*` (a flow devflow built).
+///
+/// The slug is a folder name found on disk, so it never reaches git as a pattern: every
+/// `devflow/` branch is listed and the slug compared with its second segment, byte for byte.
 pub fn has_devflow_refs(dir: &Path, slug: &str) -> bool {
-    git(dir, &["for-each-ref", "--format=%(refname)", &format!("refs/heads/devflow/{slug}/")]).is_some()
+    let Some(refs) = git(dir, &["for-each-ref", "--format=%(refname)", "refs/heads/devflow/"]) else { return false };
+    refs.lines().filter_map(|r| r.strip_prefix("refs/heads/devflow/")?.split_once('/')).any(|(flow, rest)| flow == slug && !rest.is_empty())
 }
 
 /// A flow made on disk.
@@ -89,6 +93,9 @@ pub struct Created {
     pub slug: String,
     /// `<project>/.scratch/<slug>`.
     pub dir: PathBuf,
+    /// The `FLOW.md` written into it, as written: [`discard`] removes the folder only while it
+    /// still holds just that.
+    pub flow_md: String,
 }
 
 /// The folder of flow `slug` in `project`.
@@ -121,6 +128,52 @@ pub fn create(project: &Path, title: &str, request: &str) -> io::Result<Created>
         }
     };
     let flow_md = FlowDoc::new(&slug, request).to_text();
-    sleipnir_settings::durable::write(&dir.join("FLOW.md"), flow_md.as_bytes())?;
-    Ok(Created { slug, dir })
+    if let Err(e) = sleipnir_settings::durable::write(&dir.join("FLOW.md"), flow_md.as_bytes()) {
+        // The folder just made goes again (if it is still empty), so a retry takes the slug.
+        discard_dir(&dir, flow_md.as_bytes());
+        return Err(e);
+    }
+    Ok(Created { slug, dir, flow_md })
+}
+
+/// Undoes [`create`] when what follows it fails (the server refuses the research session), so a
+/// retried Start takes the same slug: removes the flow's folder, but only while it is still
+/// exactly what devflow wrote. Whether it was removed; when not, the folder is left as it is.
+pub fn discard(created: &Created) -> bool {
+    discard_dir(&created.dir, created.flow_md.as_bytes())
+}
+
+/// Removes `dir` if it is a folder (not a link) that is empty or holds nothing but a plain
+/// `FLOW.md` (not a link) of exactly `flow_md`: `FLOW.md` is removed by name, then the folder
+/// with `remove_dir`, which refuses one that is not empty; never a recursive removal. Whether
+/// `dir` was removed.
+fn discard_dir(dir: &Path, flow_md: &[u8]) -> bool {
+    if !dir.symlink_metadata().is_ok_and(|m| m.file_type().is_dir()) {
+        return false;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else { return false };
+    let Ok(names) = entries.map(|e| e.map(|e| e.file_name())).collect::<io::Result<Vec<_>>>() else { return false };
+    let file = dir.join("FLOW.md");
+    match names.as_slice() {
+        [] => {}
+        [name] if name == "FLOW.md" => {
+            let plain = file.symlink_metadata().is_ok_and(|m| m.file_type().is_file());
+            if !plain || std::fs::read(&file).ok().as_deref() != Some(flow_md) || std::fs::remove_file(&file).is_err() {
+                return false;
+            }
+        }
+        _ => return false,
+    }
+    if std::fs::remove_dir(dir).is_ok() {
+        return true;
+    }
+    // Something appeared in it meanwhile: the folder stays, with its FLOW.md back (made new, so
+    // nothing is written through a link put there), and the flow can be resumed.
+    if !names.is_empty() {
+        let restored = std::fs::OpenOptions::new().write(true).create_new(true).open(&file).and_then(|mut f| f.write_all(flow_md));
+        if let Err(e) = restored {
+            sleipnir_shell::log::warn(format_args!("couldn't put {} back: {e}", file.display()));
+        }
+    }
+    false
 }
