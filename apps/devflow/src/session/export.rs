@@ -112,12 +112,21 @@ impl From<io::Error> for ExportError {
     }
 }
 
+/// What [`export_sessions`] did.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Exported {
+    /// The files written, in record order.
+    pub written: Vec<PathBuf>,
+    /// The sessions the server no longer has (404), in record order: not exported.
+    pub skipped: Vec<(Role, String)>,
+}
+
 /// Exports each of `flow`'s role sessions, in record order, to
 /// `<flow_dir>/sessions/<NN>-<role>.md` ([`session_file`]; a file of that name is replaced),
-/// reading every page of its messages. A session the server no longer has (404) is skipped;
-/// any other failure stops the export. A `sessions` that is a symlink or not a folder is
-/// refused. Returns the files written.
-pub fn export_sessions(client: &Client, flow_dir: &Path, flow: &FlowRecord) -> Result<Vec<PathBuf>, ExportError> {
+/// reading every page of its messages. A session the server no longer has (404) is skipped and
+/// named in [`Exported::skipped`]; any other failure stops the export. A `sessions` that is a
+/// symlink or not a folder, or an export file name taken by a symlink, is refused.
+pub fn export_sessions(client: &Client, flow_dir: &Path, flow: &FlowRecord) -> Result<Exported, ExportError> {
     let dir = flow_dir.join(SESSIONS_DIR);
     match std::fs::symlink_metadata(&dir) {
         Ok(meta) if meta.is_dir() => {}
@@ -125,19 +134,26 @@ pub fn export_sessions(client: &Client, flow_dir: &Path, flow: &FlowRecord) -> R
         Err(e) if e.kind() == io::ErrorKind::NotFound => std::fs::create_dir(&dir)?,
         Err(e) => return Err(e.into()),
     }
-    let mut written = Vec::new();
+    let mut out = Exported::default();
     for (index, session) in flow.sessions.iter().enumerate() {
         let messages = match client.all_messages(&session.id) {
             Ok(messages) => messages,
-            Err(client::Error::Status { status: 404, .. }) => continue,
+            Err(client::Error::Status { status: 404, .. }) => {
+                out.skipped.push((session.role, session.id.clone()));
+                continue;
+            }
             Err(e) => return Err(ExportError::Client(e)),
         };
         let path = dir.join(session_file(index, session.role));
         if std::fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file()) {
             return Err(ExportError::NotRegular(path));
         }
-        sleipnir_settings::durable::write(&path, export_markdown(session.role, &messages).as_bytes())?;
-        written.push(path);
+        // The check above gives a clear error. A symlink swapped in after it is harmless: the
+        // write does not follow it, its rename replaces the link. (`sessions` swapped for a link
+        // after its check is followed: it is in the user's own flow folder, and whoever can swap
+        // it can write there anyway.)
+        sleipnir_settings::durable::write_no_follow(&path, export_markdown(session.role, &messages).as_bytes())?;
+        out.written.push(path);
     }
-    Ok(written)
+    Ok(out)
 }

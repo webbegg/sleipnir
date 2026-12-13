@@ -99,6 +99,11 @@ pub struct FlowRecord {
     /// gives them their role prompt, not "Continue". Not written when empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unprompted: Vec<String>,
+    /// The wait a flow session's Idle hand-off set when it could not read git (S11): while
+    /// `waiting` is this same reason, Retry reads again and prompts no agent. Not written when
+    /// `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_failed: Option<String>,
 }
 
 fn is_false(b: &bool) -> bool {

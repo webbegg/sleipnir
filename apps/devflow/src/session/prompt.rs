@@ -179,13 +179,28 @@ pub fn replan_prompt(skills_dir: &Path, flow_dir: &Path, slug: &str, diagnosis: 
 }
 
 /// The retro session's prompt (S11): the generic role prompt, then the exported role sessions
-/// at `sessions` (absolute) as the sessions to review, `FLOW.md` and each review comments file
-/// at `comments`, the missing-skill rule, and: present the candidates and change nothing.
-pub fn retro_prompt(skills_dir: &Path, flow_dir: &Path, slug: &str, sessions: &[PathBuf], comments: &[PathBuf]) -> String {
+/// at `sessions` (absolute) as the sessions to review, the role sessions in `skipped` (role, id)
+/// as ones that could not be exported (the server no longer has them: the record is incomplete),
+/// `FLOW.md` and each review comments file at `comments`, the missing-skill rule, and: present
+/// the candidates and change nothing.
+pub fn retro_prompt(
+    skills_dir: &Path,
+    flow_dir: &Path,
+    slug: &str,
+    sessions: &[PathBuf],
+    skipped: &[(Role, String)],
+    comments: &[PathBuf],
+) -> String {
     let mut text = role_prompt(Role::Retro, skills_dir, flow_dir, slug);
     text.push_str("The sessions to review are devflow's exports of this flow's role sessions, in order:\n");
     for path in sessions {
         text.push_str(&format!("- {}\n", path.display()));
+    }
+    if !skipped.is_empty() {
+        text.push_str("These sessions could not be exported: the server no longer has them, so the record above is incomplete:\n");
+        for (role, id) in skipped {
+            text.push_str(&format!("- {} session {id}\n", role.key()));
+        }
     }
     text.push_str(&format!("The flow's request, route and log are in {}.\n", flow_dir.join("FLOW.md").display()));
     if !comments.is_empty() {

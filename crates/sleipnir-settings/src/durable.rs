@@ -19,16 +19,24 @@ const MAX_TEMP_TRIES: usize = 1000;
 /// replaced and the link is left as it is. The folder must exist. On error the temporary file
 /// is removed and the target is untouched.
 pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    replace(path, bytes, false)
+    replace(path, bytes, false, true)
 }
 
 /// [`write()`] for a file only its owner may read (Unix mode 0600), whatever it had before.
 pub fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    replace(path, bytes, true)
+    replace(path, bytes, true, true)
 }
 
-fn replace(path: &Path, bytes: &[u8], private: bool) -> io::Result<()> {
-    let target = resolve(path)?;
+/// [`write()`] that never follows a symlink at `path`: the rename replaces the link itself with
+/// the new file, and the file it pointed to is left as it was. For a caller that refuses to write
+/// through a link: one swapped in after its check is replaced, never written through. (A link
+/// in place of the folder is still followed.)
+pub fn write_no_follow(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    replace(path, bytes, false, false)
+}
+
+fn replace(path: &Path, bytes: &[u8], private: bool, follow: bool) -> io::Result<()> {
+    let target = if follow { resolve(path)? } else { path.to_owned() };
     let dir = match target.parent() {
         Some(d) if !d.as_os_str().is_empty() => d.to_owned(),
         _ => PathBuf::from("."),
@@ -37,7 +45,9 @@ fn replace(path: &Path, bytes: &[u8], private: bool) -> io::Result<()> {
     let (tmp, mut file) = create_temp(&dir, &name.to_string_lossy(), private)?;
 
     let result = (|| {
-        if !private && let Ok(meta) = fs::metadata(&target) {
+        let old = if follow { fs::metadata(&target) } else { fs::symlink_metadata(&target) };
+        // Not following, only a regular file's permissions are kept, never a link's.
+        if !private && let Some(meta) = old.ok().filter(|m| follow || m.is_file()) {
             file.set_permissions(meta.permissions())?;
         }
         file.write_all(bytes)?;

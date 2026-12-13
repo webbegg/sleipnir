@@ -123,3 +123,22 @@ fn durable_write_keeps_a_symlink_and_writes_its_target() {
     assert_eq!(names(&real_dir), ["sleipnir.json"]);
     assert_eq!(names(&dir), ["dotfiles", "settings.json"]);
 }
+
+#[cfg(unix)]
+#[test]
+fn durable_write_no_follow_replaces_a_symlink_and_leaves_its_target() {
+    let dir = temp_dir();
+    let real_dir = dir.join("outside");
+    fs::create_dir(&real_dir).unwrap();
+    let real = real_dir.join("notes.md");
+    fs::write(&real, b"keep").unwrap();
+    let link = dir.join("notes.md");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+
+    durable::write_no_follow(&link, b"new").unwrap();
+
+    assert!(fs::symlink_metadata(&link).unwrap().is_file(), "the link is replaced by a file");
+    assert_eq!(fs::read(&link).unwrap(), b"new");
+    assert_eq!(fs::read(&real).unwrap(), b"keep", "the link's target is untouched");
+    assert_eq!(names(&dir), ["notes.md", "outside"]);
+}

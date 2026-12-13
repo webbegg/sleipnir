@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
+use sleipnir_devflow::config::Role;
 use sleipnir_devflow::session::prompt::{self, Build};
 
 const SKILLS: &str = "/home/u/matt/skills";
@@ -125,13 +126,30 @@ fn devflow_review_retro_prompt_names_every_session_file_flow_md_and_the_comments
         .map(|f| Path::new(FLOW_DIR).join("sessions").join(f))
         .collect();
     let comments: Vec<PathBuf> = ["review-comments.md", "review-comments-2.md"].iter().map(|f| Path::new(FLOW_DIR).join(f)).collect();
-    let text = prompt::retro_prompt(Path::new(SKILLS), Path::new(FLOW_DIR), "export-csv", &sessions, &comments);
+    let text = prompt::retro_prompt(Path::new(SKILLS), Path::new(FLOW_DIR), "export-csv", &sessions, &[], &comments);
     assert_holds(&text, &["devflow's retro session", &format!("{SKILLS}/retro/SKILL.md"), &format!("{FLOW_DIR}/FLOW.md")]);
     for path in sessions.iter().chain(&comments) {
         assert_holds(&text, &[&path.display().to_string()]);
     }
     assert_holds(&text, &["if the `writing-for-agents` skill is not installed, go on without it", "present the candidates and change nothing"]);
 
-    let none = prompt::retro_prompt(Path::new(SKILLS), Path::new(FLOW_DIR), "export-csv", &sessions, &[]);
+    assert!(!text.contains("could not be exported"), "no session named as gone when none is:\n{text}");
+
+    let none = prompt::retro_prompt(Path::new(SKILLS), Path::new(FLOW_DIR), "export-csv", &sessions, &[], &[]);
     assert!(!none.contains("review-comments"), "no comments named when there were none:\n{none}");
+}
+
+#[test]
+fn devflow_review_retro_prompt_names_the_sessions_that_could_not_be_exported() {
+    let sessions = [Path::new(FLOW_DIR).join("sessions").join("02-planning.md")];
+    let skipped = [(Role::Research, "r1".to_owned()), (Role::Implementer, "i1".to_owned())];
+    let text = prompt::retro_prompt(Path::new(SKILLS), Path::new(FLOW_DIR), "export-csv", &sessions, &skipped, &[]);
+    assert_holds(
+        &text,
+        &[
+            "could not be exported: the server no longer has them, so the record above is incomplete",
+            "- research session r1\n",
+            "- implementer session i1\n",
+        ],
+    );
 }

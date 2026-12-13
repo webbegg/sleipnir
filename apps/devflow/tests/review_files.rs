@@ -132,3 +132,17 @@ fn devflow_review_comments_are_never_written_through_a_symlink() {
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "keep me\n");
     assert!(review_files::write_comments(&tmp.path().join("missing"), 1, &comments).is_err(), "no flow folder");
 }
+
+#[test]
+fn devflow_review_a_symlink_swapped_in_after_the_check_is_replaced_never_written_through() {
+    let (tmp, outside) = (Tmp::new(), Tmp::new());
+    let target = outside.write("elsewhere.md", "keep me\n");
+    let link = tmp.path().join("review-comments.md");
+    // The race: a symlink lands at the path after the comments' and the exports' check, before
+    // their write (`durable::write_no_follow`, which both use).
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    sleipnir_settings::durable::write_no_follow(&link, b"- a:1: x\n").unwrap();
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "keep me\n", "the file outside is untouched");
+    assert!(std::fs::symlink_metadata(&link).unwrap().is_file(), "the link is replaced by the file");
+    assert_eq!(std::fs::read_to_string(&link).unwrap(), "- a:1: x\n");
+}

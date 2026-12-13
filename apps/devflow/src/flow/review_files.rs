@@ -37,8 +37,8 @@ pub fn retro_done(flow_dir: &Path) -> Result<()> {
 
 /// "Send to fix session": writes round `round`'s comments to `<flow_dir>/review-comments.md`
 /// (`review-comments-<n>.md` after round 1), one `- <file>:<line>: <text>` each, replacing a
-/// file of that name. A symlink there is never written through; the file is written to a temp
-/// file in the same folder and renamed over. Returns its path.
+/// file of that name. A symlink there is refused, never written through; the file is written to a
+/// temp file in the same folder and renamed over. Returns its path.
 pub fn write_comments(flow_dir: &Path, round: u32, comments: &[Comment]) -> Result<PathBuf> {
     let path = flow_dir.join(comments_file(round));
     match regular(&path) {
@@ -48,6 +48,9 @@ pub fn write_comments(flow_dir: &Path, round: u32, comments: &[Comment]) -> Resu
     if !flow_dir.is_dir() {
         return Err(Error::Io(io::Error::new(io::ErrorKind::NotFound, format!("{} is not a folder", flow_dir.display()))));
     }
-    sleipnir_settings::durable::write(&path, comments_text(comments).as_bytes())?;
+    // The check above gives a clear error. A symlink swapped in after it is harmless: the write
+    // does not follow it, its rename replaces the link. (A folder swapped for a link is followed:
+    // the flow folder is the user's own, and whoever can swap it can write there anyway.)
+    sleipnir_settings::durable::write_no_follow(&path, comments_text(comments).as_bytes())?;
     Ok(path)
 }
