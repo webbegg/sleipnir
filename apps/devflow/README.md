@@ -53,8 +53,10 @@ The binary is named `devflow`. A live run needs, before it starts anything:
 
 - `opencode` on your `PATH`, version 2.4.x (the range the client is tested against), or its
   path set in Settings › Devflow;
-- the skills folder the flow uses (the `skillsDir` setting; its default is a path outside this
-  repo), or its path set in the same page.
+- the skills folder the flow uses (the `skillsDir` setting). Its default,
+  `~/.marcsh/packs/webbegg/marcsh-matt/skills`, is where marcsh's
+  `/agents install webbegg/marcsh-matt` puts the [marcsh-matt](https://github.com/webbegg/marcsh-matt)
+  pack; a clone anywhere else works once its `skills/` path is set in the same page.
 
 If one is missing or unsupported, the home shows a page that says what was found and offers to
 open Settings. The settings file is `devflow.json` in the app's data folder. The live modules
