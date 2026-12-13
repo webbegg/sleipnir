@@ -694,6 +694,22 @@ impl Link {
         true
     }
 
+    /// "Close round" on fix `ticket` of flow `key` ([`decide::close_fix`]): done with nothing
+    /// merged, or the review screen says why not. The diff is read again, as after a merge (git
+    /// did not change, so it shows the same). Whether `flows.json` changed.
+    pub(super) fn close_fix(&self, sessions: &mut Sessions, flows: &mut Flows, key: &Key, ticket: &str) -> bool {
+        let Some(flow) = flow_of_mut(&mut sessions.saved, key) else { return false };
+        let review = flows.reviews.entry(key.clone()).or_default();
+        review.error = decide::close_fix(flow, ticket).err();
+        if review.error.is_some() {
+            return false;
+        }
+        if review::fix_merged(&sessions.saved, flows, key) {
+            self.load_diff(sessions, flows, key, false);
+        }
+        true
+    }
+
     /// A fix's Retry when it has no session (its comments file, worktree or session could not be
     /// made): its session is started again, since nothing else starts a fix, if the base branch
     /// has not moved and a slot is free (else the board says why). `None` when the Retry is not

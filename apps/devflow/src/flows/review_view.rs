@@ -6,7 +6,7 @@
 //! composer under it, a saved comment shows as a card that can be removed.
 //!
 //! Keys: `devflow-review` with `-head` (`-state`, `-open-session`, `-send`, `-retro`),
-//! `-retro-why`, `-fix` (`-fix-state`, `-fix-branch`, `-fix-retry`, `-fix-resolve`),
+//! `-retro-why`, `-fix` (`-fix-state`, `-fix-branch`, `-fix-retry`, `-fix-close`, `-fix-resolve`),
 //! `-base-moved` (`-new-base`), `-error`, `-board-error`, `-plan-error`, `-kept-<i>`, `-removed`, the diff's frame
 //! `-frame` holding the viewer `devflow-review-diff` (its comments `devflow-review-comment-<id>`
 //! and composer `devflow-review-composer`), `-waiting`, `-loading` and `-diff-error`.
@@ -113,8 +113,8 @@ fn head(t: Theme, key: &Key, record: &FlowRecord, review: Option<&Review>) -> El
     out.child(send).child(retro)
 }
 
-/// The open fix: its id, state and reason, its branch, Retry when it waits or failed, and
-/// "Resolve with agent" on a merge conflict.
+/// The open fix: its id, state and reason, its branch, Retry when it waits or failed,
+/// "Resolve with agent" on a merge conflict, and "Close round" when it waits on no commits.
 fn fix_line(t: Theme, key: &Key, record: &FlowRecord) -> Option<El> {
     let fix = review::open_fix(record)?;
     let state = match fix.state {
@@ -168,6 +168,16 @@ fn fix_line(t: Theme, key: &Key, record: &FlowRecord) -> Option<El> {
                 .on_press(ask(Action::RetryTicket(key.clone(), fix.id.clone())))
                 .build(t.k)
                 .key("devflow-review-fix-retry"),
+        );
+    }
+    if crate::flow::review::may_close_fix(record, &fix.id).is_ok() {
+        out = out.child(
+            Button::new(t!("review.close"))
+                .variant(ButtonVariant::Neutral)
+                .control_size(ControlSize::Small)
+                .on_press(ask(Action::CloseFix(key.clone(), fix.id.clone())))
+                .build(t.k)
+                .key("devflow-review-fix-close"),
         );
     }
     Some(out)

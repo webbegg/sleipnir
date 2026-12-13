@@ -199,7 +199,8 @@ impl Rig {
     }
 
     /// After each phase: `main` has not moved; before the build nothing in the project changed
-    /// (outside `.scratch/`, which is ignored) and no branch was made; `flows.json` holds what
+    /// (outside `.scratch/`, which is ignored, and but for what planning's skills may write:
+    /// [`planning_writes`]) and no branch was made; `flows.json` holds what
     /// memory holds.
     fn invariants(&mut self, phase: &'static str) {
         let repo = self.root.repo.clone();
@@ -211,6 +212,8 @@ impl Rig {
         let before_build = self.key.as_ref().and_then(|k| report::record(self.state(), Some(k))).is_none_or(|f| f.integration_branch.is_none());
         if before_build {
             let status = git(&repo, &["status", "--porcelain", "--untracked-files=all"]).unwrap_or_else(|e| e);
+            let status: Vec<&str> = status.lines().filter(|l| !planning_writes(l)).collect();
+            let status = status.join("\n");
             if !status.is_empty() {
                 self.once("invariant", format!("the project changed before the build: {}", short(&status, 400)));
             }
@@ -311,6 +314,13 @@ impl Drop for Rig {
     fn drop(&mut self) {
         self.close();
     }
+}
+
+/// Whether a `git status --porcelain` line is something planning's prompt lets its skills write
+/// in the project before the build: an untracked `GLOSSARY.md`, `CONTEXT.md` or file under
+/// `docs/adr/`.
+fn planning_writes(line: &str) -> bool {
+    line.strip_prefix("?? ").is_some_and(|path| matches!(path, "GLOSSARY.md" | "CONTEXT.md") || path.starts_with("docs/adr/"))
 }
 
 /// `DEVFLOW_E2E_REVIEW`: `comment` (the default) or `none`.

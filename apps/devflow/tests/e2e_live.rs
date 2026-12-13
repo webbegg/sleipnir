@@ -278,14 +278,19 @@ fn code_review(rig: &mut Rig) -> Result<(), Stopped> {
     })
 }
 
-/// One comment on the review screen, Send to fix session, and the fix merged.
+/// The review comment: one change no agent can find already made.
+const COMMENT: &str = "Add the comment `// reviewed by devflow e2e` on its own line above this line.";
+
+/// One comment on the review screen, Send to fix session, and the fix round Done: merged, or
+/// closed with nothing to merge (the scripted user's Close round after a Retry, see [`user`]);
+/// then the diff loaded again.
 fn fix_round(rig: &mut Rig) -> Result<(), Stopped> {
     let key = rig.key.clone().unwrap();
     let (file, line) = comment_spot(rig);
-    rig.log.line(format!("comment on file #{file}, new line {line}: \"Add a doc comment here.\""));
+    rig.log.line(format!("comment on file #{file}, new line {line}: \"{COMMENT}\""));
     with(&mut rig.rt, |st| {
         if let Some(r) = st.flows.reviews.get_mut(&key) {
-            r.comments.add(LineRange::line(file, LineRef::new(Side::New, line)), "Add a doc comment here.");
+            r.comments.add(LineRange::line(file, LineRef::new(Side::New, line)), COMMENT);
             r.sync();
         }
     });
@@ -302,9 +307,14 @@ fn fix_round(rig: &mut Rig) -> Result<(), Stopped> {
             return Check::Wait;
         }
         let id = fix_item(f.fix_round).id();
-        let done = f.tickets.iter().any(|t| t.id == id && t.state == TicketState::Done);
+        let Some(fix) = f.tickets.iter().find(|t| t.id == id && t.state == TicketState::Done) else { return Check::Wait };
+        let closed = fix.reason.as_deref() == Some(sleipnir_devflow::t!("review.close.reason"));
         let reloaded = r.is_some_and(|r| r.merged.contains(&id) && r.load == Load::Loaded && !r.reload);
-        if done && reloaded { Check::Done(format!("{id} merged; the diff loaded again")) } else { Check::Wait }
+        match (reloaded, closed) {
+            (false, _) => Check::Wait,
+            (true, true) => Check::Done(format!("{id} closed with nothing to merge; the diff loaded again")),
+            (true, false) => Check::Done(format!("{id} merged; the diff loaded again")),
+        }
     })
 }
 

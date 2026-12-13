@@ -202,6 +202,10 @@ impl Link {
                     }
                     None => BoardAction::RetryTicket(key, ticket),
                 },
+                Action::CloseFix(key, ticket) => {
+                    saved |= self.close_fix(sessions, flows, &key, &ticket);
+                    continue;
+                }
                 Action::CleanUp(key) => BoardAction::CleanUp(key),
                 Action::Resolve(key, ticket) => BoardAction::Resolve(key, ticket),
                 other => {
@@ -249,6 +253,7 @@ impl Link {
             | Action::CleanUp(_)
             | Action::Resolve(..)
             | Action::RetryTicket(..)
+            | Action::CloseFix(..)
             | Action::SendToFix(_)
             | Action::RunRetro(_)
             | Action::RetryFlow(_) => {}

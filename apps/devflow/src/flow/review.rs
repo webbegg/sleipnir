@@ -9,7 +9,7 @@
 
 use super::board::{self, BranchFacts, Item};
 use super::doc::FlowDoc;
-use crate::session::saved::{FlowRecord, TicketState};
+use crate::session::saved::{ACTIVE, FlowRecord, TicketState};
 
 pub use super::triage::flow_failure;
 
@@ -72,6 +72,32 @@ pub fn start_fix(flows: &mut [FlowRecord], at: usize) -> Result<Item, String> {
     let item = fix_item(flow.fix_round);
     board::start_item(flow, item);
     Ok(item)
+}
+
+/// Why fix `id` of `flow` may not be closed with nothing to merge, or `Ok`: it is a fix, it waits
+/// on "no commits" (its agent found nothing to change), and no session of it works or waits on
+/// the user.
+pub fn may_close_fix(flow: &FlowRecord, id: &str) -> Result<(), String> {
+    let Some(fix) = flow.tickets.iter().find(|t| t.id == id && is_fix(&t.id)) else {
+        return Err(crate::t!("review.close.not_fix").to_owned());
+    };
+    if fix.state != TicketState::Waiting || fix.reason.as_deref() != Some(crate::t!("board.reason.no_commits")) {
+        return Err(crate::t!("review.close.not_empty").to_owned());
+    }
+    if flow.sessions.iter().any(|s| s.ticket.as_deref() == Some(id) && ACTIVE.contains(&s.state.as_str())) {
+        return Err(crate::t!("review.close.active").to_owned());
+    }
+    Ok(())
+}
+
+/// "Close round" on fix `id` of `flow` ([`may_close_fix`]): the fix is done with nothing merged,
+/// its reason saying so (in `flows.json`, a closed round is told from a merged one); the merge
+/// queue never sees it and git is not touched, so "Run retro" and the next round open again.
+/// Refused, with why, and nothing changes otherwise.
+pub fn close_fix(flow: &mut FlowRecord, id: &str) -> Result<(), String> {
+    may_close_fix(flow, id)?;
+    board::apply(flow, id, board::Verdict { state: TicketState::Done, reason: Some(crate::t!("review.close.reason").to_owned()) });
+    Ok(())
 }
 
 // --- the bug route ---

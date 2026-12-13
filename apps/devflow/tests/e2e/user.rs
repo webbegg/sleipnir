@@ -3,6 +3,7 @@
 //! answers its permission requests and forms through [`Sessions`]' own `reply_first`,
 //! `submit_form` and `dismiss_form`, nudges a planning session that stopped early (twice at
 //! most), and on the board resolves conflicts, retries a failed ticket once and cleans up once.
+//! A fix round waiting on "no commits" again after its Retry gets Close round (a finding).
 //!
 //! - Permissions: Allow once for `external_directory`, `read` and `edit` when every path is in
 //!   the run's folder or the skills or agents folder; every other request is rejected, and each
@@ -18,7 +19,7 @@ use rune::Runtime;
 use sleipnir_chat::dock::question::{Action as Key_, Question};
 use sleipnir_devflow::client::PermissionReply;
 use sleipnir_devflow::config;
-use sleipnir_devflow::flow::{board, triage};
+use sleipnir_devflow::flow::{board, review, triage};
 use sleipnir_devflow::flows::{self, Action, Key, flow_of};
 use sleipnir_devflow::session::hub::Action as SessionAction;
 use sleipnir_devflow::session::saved::{Phase, TicketState};
@@ -89,6 +90,8 @@ pub struct User {
     tries: BTreeMap<String, u32>,
     retried: BTreeMap<String, Acted>,
     resolved: BTreeMap<String, Acted>,
+    /// The fix rounds Close round was pressed on.
+    closed: BTreeSet<String>,
     new_base: bool,
     cleanup: Cleanup,
     /// The permission requests already answered (a claim is cleared when the server answers).
@@ -110,6 +113,7 @@ impl User {
             tries: BTreeMap::new(),
             retried: BTreeMap::new(),
             resolved: BTreeMap::new(),
+            closed: BTreeSet::new(),
             new_base: false,
             cleanup: Cleanup::default(),
             replied: BTreeSet::new(),
@@ -320,6 +324,13 @@ impl User {
                 continue;
             }
             match self.retried.get(&t.id) {
+                // A fix round with nothing to commit after its Retry: Close round, and on to retro.
+                Some(acted) if acted.seen_again && review::may_close_fix(flow, &t.id).is_ok() => {
+                    if self.closed.insert(t.id.clone()) {
+                        log.finding("fix", format!("fix round {} is Waiting ({reason}) again after a retry; pressing Close round", t.id));
+                        clicks.push(Action::CloseFix(key.clone(), t.id.clone()));
+                    }
+                }
                 Some(acted) if acted.seen_again => {
                     self.stop = Some(format!("ticket {} is {:?} again after a retry: {reason}", t.id, t.state));
                 }
