@@ -4107,6 +4107,7 @@ dependencies = [
  "serde_json",
  "sleipnir-blocks",
  "sleipnir-chat",
+ "sleipnir-editor",
  "sleipnir-kernel",
  "sleipnir-settings",
  "sleipnir-shell",

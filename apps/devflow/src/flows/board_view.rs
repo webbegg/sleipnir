@@ -4,7 +4,7 @@
 //! and what went wrong. Pressing a card's head opens its session's view.
 //!
 //! Keys: `devflow-board` (the scroller) with `-head` (`devflow-start-build`, `-refusal`,
-//! `devflow-board-capsule`, `-ready`), `-agents` (`-agent-<i>` with `-label`, `-state`, `-stop`;
+//! `devflow-board-capsule`, `-clean-up`), `-agents` (`-agent-<i>` with `-label`, `-state`, `-stop`;
 //! `-agents-none`), `-base-moved` (`-new-base`, `-stop`), `-error`, `-plan-error`, `-kept-<i>`,
 //! `-columns`, and per column `-column-<id>` (`-title`, `-empty`) holding the cards
 //! `-card-<NN>` (`-open`, `-number`, `-title`, `-state`, `-step-<i>`, `-branch`, `-elapsed`,
@@ -12,7 +12,7 @@
 
 use rune::{El, Tx, col, row};
 use sleipnir_shell::{App, views};
-use sleipnir_ui::elements::{Button, ButtonVariant, ControlSize, Tag};
+use sleipnir_ui::elements::{Button, ButtonVariant, ControlSize};
 use sleipnir_ui::feedback::alert::Alert;
 use sleipnir_ui::foundations::{SPACE, TextRole, Theme, Tone};
 use sleipnir_ui::scroller::{Bar, scroller};
@@ -118,7 +118,7 @@ pub fn view(t: Theme, s: &App, key: &Key) -> El {
     scroller("devflow-board").bar(Bar::Native).build::<App>(t.p, col().w_full().grow(1.0).min_h(0.0), content)
 }
 
-/// Start build (before the build) or the capsule, and "Ready for review".
+/// Start build (before the build), or the capsule and "Clean up".
 fn head(t: Theme, key: &Key, record: &FlowRecord, board: &Board, doc: Option<&FlowDoc>, tickets: &Tickets, sessions: &Sessions) -> El {
     let mut out = row().key("devflow-board-head").w_full().gap(SPACE.md).center_y();
     if record.integration_branch.is_none() {
@@ -159,9 +159,6 @@ fn head(t: Theme, key: &Key, record: &FlowRecord, board: &Board, doc: Option<&Fl
             .build(t.k)
             .key("devflow-board-clean-up");
         out = out.child(clean);
-    }
-    if board.ready_for_review {
-        out = out.child(Tag::new(t!("board.ready")).tone(Tone::Success).build(t).key("devflow-board-ready"));
     }
     out
 }
@@ -215,8 +212,21 @@ fn capsule_list(t: Theme, record: &FlowRecord, sessions: &Sessions) -> El {
     list
 }
 
+/// Why the plan cannot be made, as the board (and the Review tab) says it.
+pub(super) fn plan_error_text(error: &FrontierError) -> String {
+    match error {
+        FrontierError::Cycle(cycles) => {
+            let path = cycles.first().map(|c| c.iter().chain(c.first()).map(|n| number(*n)).collect::<Vec<_>>().join(" → ")).unwrap_or_default();
+            t!("plan.tickets.cycle", path = path)
+        }
+        FrontierError::Duplicates(numbers) => {
+            t!("board.start.duplicates", numbers = numbers.iter().map(|n| number(*n)).collect::<Vec<_>>().join(", "))
+        }
+    }
+}
+
 /// What the board says above the columns: the base branch moved, an error, a plan that cannot
-/// be made, what cleanup kept, "Ready for review".
+/// be made, what cleanup kept.
 fn notices(t: Theme, key: &Key, record: &FlowRecord, board: &Board, sessions: &Sessions) -> Vec<El> {
     let mut out = Vec::new();
     if record.waiting.as_deref() == Some(board::base_moved_reason()) {
@@ -243,22 +253,7 @@ fn notices(t: Theme, key: &Key, record: &FlowRecord, board: &Board, sessions: &S
         out.push(Alert::new("devflow-board-error", error.clone()).tone(Tone::Danger).build(t));
     }
     if let Some(error) = &board.plan_error {
-        let text = match error {
-            FrontierError::Cycle(cycles) => {
-                let path = cycles.first().map(|c| c.iter().chain(c.first()).map(|n| number(*n)).collect::<Vec<_>>().join(" → ")).unwrap_or_default();
-                t!("plan.tickets.cycle", path = path)
-            }
-            FrontierError::Duplicates(numbers) => {
-                t!("board.start.duplicates", numbers = numbers.iter().map(|n| number(*n)).collect::<Vec<_>>().join(", "))
-            }
-        };
-        out.push(Alert::new("devflow-board-plan-error", text).tone(Tone::Warning).build(t));
-    }
-    if board.ready_for_review {
-        let branch = record.integration_branch.clone().unwrap_or_default();
-        out.push(
-            Alert::new("devflow-board-review", t!("board.ready")).tone(Tone::Success).detail(t!("board.ready.detail", branch = branch)).build(t),
-        );
+        out.push(Alert::new("devflow-board-plan-error", plan_error_text(error)).tone(Tone::Warning).build(t));
     }
     for (i, kept) in board.kept.iter().enumerate() {
         let text = t!("board.kept", what = kept.what, reason = kept.reason);

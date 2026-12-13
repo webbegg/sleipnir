@@ -10,8 +10,10 @@
 //! - [`plan_view`]: the Spec and Tickets tabs (S9);
 //! - [`build`]: the build board's state on the UI thread and what its workers' messages do (S10);
 //! - [`board_view`]: the Board tab (S10);
-//! - [`scenes`]: the flow at its route approval, its tickets, its spec and its board, from
-//!   fixtures.
+//! - [`review`]: review, retro and the bug route's state on the UI thread (S11);
+//! - [`review_view`]: the Review tab (S11);
+//! - [`scenes`]: the flow at its route approval, its tickets, its spec, its board
+//!   ([`board_scene`]) and its review screen ([`review_scene`]), from fixtures.
 //!
 //! The three screens live in the home view (a view of their own would add a row to the sidebar
 //! of every golden), and a flow's session is the session view's own parts (S8's dock and rows).
@@ -24,6 +26,9 @@ pub mod flow_view;
 pub mod form;
 pub mod list;
 pub mod plan_view;
+pub mod review;
+pub mod review_scene;
+pub mod review_view;
 pub mod scenes;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -59,6 +64,8 @@ pub enum Screen {
 pub enum Tab {
     /// The build board, in phase Build only.
     Board,
+    /// The review screen, from phase Review on (S11).
+    Review,
     /// The flow's session.
     #[default]
     Session,
@@ -68,12 +75,13 @@ pub enum Tab {
 
 impl Tab {
     /// The tabs, in order.
-    pub const ALL: [Tab; 4] = [Tab::Board, Tab::Session, Tab::Spec, Tab::Tickets];
+    pub const ALL: [Tab; 5] = [Tab::Board, Tab::Review, Tab::Session, Tab::Spec, Tab::Tickets];
 
     /// Its id in keys and in what the tabs hand back.
     pub fn id(self) -> &'static str {
         match self {
             Tab::Board => "board",
+            Tab::Review => "review",
             Tab::Session => "session",
             Tab::Spec => "spec",
             Tab::Tickets => "tickets",
@@ -117,6 +125,12 @@ pub enum Action {
     Resolve(Key, String),
     /// Retry on a failed or waiting ticket (D26): the session whose failure set its state.
     RetryTicket(Key, String),
+    /// "Send to fix session" (S11): the review screen's comments go to the next round's fix.
+    SendToFix(Key),
+    /// "Run retro" (S11): export the sessions, then the retro session.
+    RunRetro(Key),
+    /// Retry on a flow waiting in Diagnose, Review or Retro (D23, D26).
+    RetryFlow(Key),
 }
 
 /// The flows' state in the home.
@@ -144,6 +158,10 @@ pub struct Flows {
     /// The boards of the flows the live side brought into Build (the planning hand-off, Resume,
     /// a restore): a flow in Build shows its Board tab once it has one (S10).
     pub boards: BTreeMap<Key, build::Board>,
+    /// The review screens of the flows from phase Review on, and the bug route's workers (S11).
+    pub reviews: BTreeMap<Key, review::Review>,
+    /// The diff a flow without a review screen shows: none.
+    pub no_diff: sleipnir_editor::diff::DiffState,
 }
 
 /// The record of `key` in `saved`.
@@ -156,9 +174,14 @@ pub fn flow_of_mut<'a>(saved: &'a mut Saved, key: &Key) -> Option<&'a mut FlowRe
     saved.flows.iter_mut().find(|f| f.project == key.0 && f.slug == key.1)
 }
 
-/// The flow's own session that runs now or ran last: its newest research or planning session.
+/// The flow's own session that runs now or ran last: its newest research, planning, diagnose,
+/// code-review or retro session.
 pub fn current(record: &FlowRecord) -> Option<&SessionRecord> {
-    record.sessions.iter().rev().find(|s| matches!(s.role, Role::Research | Role::Planning))
+    record
+        .sessions
+        .iter()
+        .rev()
+        .find(|s| s.ticket.is_none() && (matches!(s.role, Role::Research | Role::Planning) || review::FLOW_ROLES.contains(&s.role)))
 }
 
 impl Flows {
@@ -168,7 +191,13 @@ impl Flows {
         if let Some(session) = flow_of(&sessions.saved, &key).and_then(current) {
             sessions.open = Some(session.id.clone());
         }
-        self.tab = if self.has_board(&sessions.saved, &key) { Tab::Board } else { Tab::Session };
+        self.tab = if self.has_board(&sessions.saved, &key) {
+            Tab::Board
+        } else if review::has_review(&sessions.saved, &key) {
+            Tab::Review
+        } else {
+            Tab::Session
+        };
         self.screen = Screen::Flow(key);
     }
 
@@ -183,6 +212,11 @@ impl Flows {
         if self.screen == Screen::Flow(key.clone()) {
             self.tab = Tab::Board;
         }
+    }
+
+    /// The diff flow `key`'s review screen shows.
+    pub fn diff(&self, key: &Key) -> &sleipnir_editor::diff::DiffState {
+        self.reviews.get(key).map_or(&self.no_diff, |r| &r.diff)
     }
 
     /// Every flow the list shows: those in `flows.json`, then the others found on disk.
@@ -230,7 +264,7 @@ pub enum Line {
     Build,
     /// Start build ran: the board's agents work on the tickets.
     Building,
-    /// The bug route is approved: "Ready to diagnose" (S11 comes with T13).
+    /// The bug route's diagnose session works on the fix (S11).
     Diagnose,
     Review,
     Retro,

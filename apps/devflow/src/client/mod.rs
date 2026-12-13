@@ -40,6 +40,12 @@ const MAX_BODY: u64 = 32 << 20;
 /// How much of an error reply is kept as its text.
 const MAX_ERROR_BODY: u64 = 64 << 10;
 
+/// Messages per page of [`Client::all_messages`]: the most opencode-rune's own export asks for.
+const MESSAGE_PAGE: u32 = 200;
+
+/// The most pages [`Client::all_messages`] reads (100,000 messages) before it gives up.
+const MAX_MESSAGE_PAGES: usize = 500;
+
 /// Why a request failed.
 #[derive(Debug)]
 pub enum Error {
@@ -235,6 +241,39 @@ impl Client {
     /// newest first.
     pub fn recent_messages(&self, session: &str, n: u32) -> Result<Vec<Value>, Error> {
         self.get_list(&format!("/api/session/{}/message?limit={n}&order=desc", segment(session)))
+    }
+
+    /// Every message of `session`, page by page, oldest first (retro's export, S11).
+    ///
+    /// The paging contract of opencode 2.4's `GET /api/session/{s}/message` (defined upstream in
+    /// `packages/protocol/src/groups/message.ts`; read from how opencode-rune's client pages it,
+    /// `crates/opencode-kit/src/session_ops.rs`, `export_session`): the first page is
+    /// `?limit=<n>&order=asc`; each reply is `{ "data": [...], "cursor": { "next": <string|null> } }`;
+    /// the next page is `?limit=<n>&cursor=<next>`, without `order` (a cursor carries its order
+    /// and the server refuses both together); a reply with no `cursor.next` is the last page. A
+    /// cursor that comes back a second time, or more than 500 pages, is an
+    /// error rather than an endless loop.
+    pub fn all_messages(&self, session: &str) -> Result<Vec<Value>, Error> {
+        let first = format!("/api/session/{}/message?limit={MESSAGE_PAGE}", segment(session));
+        let (mut out, mut seen, mut cursor) = (Vec::new(), std::collections::HashSet::new(), None::<String>);
+        for _ in 0..MAX_MESSAGE_PAGES {
+            let path = match &cursor {
+                Some(c) => format!("{first}&cursor={}", segment(c)),
+                None => format!("{first}&order=asc"),
+            };
+            let mut page = self.send("GET", &path, None, READ_TIMEOUT)?;
+            if let Some(rows) = page.get_mut("data").and_then(Value::as_array_mut) {
+                out.append(rows);
+            } else if let Some(rows) = page.as_array_mut() {
+                out.append(rows);
+            }
+            let Some(next) = page["cursor"]["next"].as_str().filter(|c| !c.is_empty()) else { return Ok(out) };
+            if !seen.insert(next.to_owned()) {
+                return Err(Error::Decode(format!("the message pages of session {session} repeat the cursor {next:?}")));
+            }
+            cursor = Some(next.to_owned());
+        }
+        Err(Error::Decode(format!("session {session} has more than {MAX_MESSAGE_PAGES} pages of messages")))
     }
 
     /// A `GET` whose reply is a list: `data` when it is one, else the reply itself.

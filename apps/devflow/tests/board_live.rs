@@ -270,13 +270,14 @@ fn devflow_board_live_an_implementer_idle_with_a_commit_is_merged_and_its_ticket
     // 01 merged unblocks 02, which starts.
     assert_eq!(rig.state("t02").0, TicketState::Running);
     assert_eq!(rig.session("t02").dir, repo.ticket_dir(2));
-    // 02 merged: every ticket is done, the Build row too, and the board is ready for review.
+    // 02 merged: every ticket is done, the Build row too, and the flow goes on to code review
+    // (S11, tested in review_live.rs).
     commit(&repo.ticket_dir(2), "b.txt", "two\n");
     let s2 = rig.session("t02").id;
     rig.run(&s2, "succeeded", json!({}));
     rig.settle("the second merge");
     assert_eq!(rig.state("t02").0, TicketState::Done);
-    assert!(rig.flows.boards[&rig.key].ready_for_review);
+    assert_eq!(rig.flow().phase, Phase::Review);
     let doc = FlowDoc::parse(&std::fs::read_to_string(dir.join(".scratch/export-csv/FLOW.md")).unwrap());
     assert_eq!(doc.row(9).unwrap().state, "done");
     assert!(repo.integration_dir().is_dir(), "the integration worktree stays until the flow is done");

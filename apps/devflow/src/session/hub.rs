@@ -239,6 +239,10 @@ impl Sessions {
         for record in self.saved.flows.iter_mut().flat_map(|f| f.sessions.iter_mut()).filter(|r| r.id == old) {
             record.id = new.to_owned();
         }
+        // The new session gets its role prompt.
+        for flow in &mut self.saved.flows {
+            flow.unprompted.retain(|s| s != old);
+        }
         if self.open.as_deref() == Some(old) {
             self.open = Some(new.to_owned());
         }

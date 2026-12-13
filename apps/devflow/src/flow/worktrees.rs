@@ -16,7 +16,8 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use super::board::{self, BranchFacts, MergeOutcome, MergerFacts};
+use super::board::{BranchFacts, Item, MergeOutcome, MergerFacts};
+use super::review::DiagnoseFacts;
 
 /// What went wrong, in words the board shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,7 +73,7 @@ fn bad_name(name: &str) -> GitError {
 /// A branch or worktree: where it is and what it is on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Worktree {
-    /// `devflow/<slug>/integration` or `devflow/<slug>/t<NN>`.
+    /// `devflow/<slug>/integration`, `devflow/<slug>/t<NN>`, `devflow/<slug>/fix[-<n>]`.
     pub branch: String,
     pub dir: PathBuf,
 }
@@ -88,7 +89,7 @@ pub struct Started {
 /// A worktree or branch cleanup left in place, and why.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Kept {
-    /// `t01`, or `integration`.
+    /// `t01`, `fix`, `fix-2`, or `integration`.
     pub what: String,
     pub reason: String,
 }
@@ -124,9 +125,10 @@ impl Repo {
         format!("devflow/{}/integration", self.slug)
     }
 
-    /// `devflow/<slug>/t<NN>`.
-    pub fn ticket_branch(&self, number: u32) -> String {
-        format!("devflow/{}/{}", self.slug, board::ticket_id(number))
+    /// An item's branch: `devflow/<slug>/t<NN>`, `devflow/<slug>/fix`, `devflow/<slug>/fix-<n>`
+    /// (a bare number is a ticket's).
+    pub fn ticket_branch(&self, item: impl Into<Item>) -> String {
+        format!("devflow/{}/{}", self.slug, item.into().id())
     }
 
     fn root(&self) -> PathBuf {
@@ -138,9 +140,9 @@ impl Repo {
         self.root().join("integration")
     }
 
-    /// `<app_dir>/worktrees/<repo>/<slug>/t<NN>`.
-    pub fn ticket_dir(&self, number: u32) -> PathBuf {
-        self.root().join(board::ticket_id(number))
+    /// An item's worktree: `<app_dir>/worktrees/<repo>/<slug>/t<NN>` (or `/fix`, `/fix-<n>`).
+    pub fn ticket_dir(&self, item: impl Into<Item>) -> PathBuf {
+        self.root().join(item.into().id())
     }
 
     // --- git ---
@@ -224,13 +226,14 @@ impl Repo {
         Ok(Started { base_sha, integration: Worktree { branch, dir } })
     }
 
-    /// Ticket `number`'s branch, from the integration tip, and its worktree; both reused if
-    /// there (Retry keeps them).
-    pub fn ticket(&self, number: u32) -> Result<Worktree> {
+    /// An item's branch (a ticket's or a fix's), from the integration tip, and its worktree;
+    /// both reused if there (Retry keeps them).
+    pub fn ticket(&self, item: impl Into<Item>) -> Result<Worktree> {
+        let item = item.into();
         let tip = self.tip(&self.integration_branch())?.ok_or_else(|| GitError(crate::t!("board.git.no_integration_branch").to_owned()))?;
-        let branch = self.ticket_branch(number);
+        let branch = self.ticket_branch(item);
         self.ensure_branch(&branch, &tip)?;
-        let dir = self.ticket_dir(number);
+        let dir = self.ticket_dir(item);
         self.ensure_worktree(&dir, &branch)?;
         Ok(Worktree { branch, dir })
     }
@@ -281,21 +284,22 @@ impl Repo {
         }
     }
 
-    /// What an implementer's (or fix's) Idle reads: the commits on the ticket's branch that
+    /// What an implementer's (or fix's) Idle reads: the commits on the item's branch that
     /// integration lacks, and whether its worktree is clean.
-    pub fn branch_facts(&self, number: u32) -> Result<BranchFacts> {
-        let clean = self.worktree_clean(&self.ticket_dir(number))?;
-        self.on_branch(&self.ticket_dir(number), &self.ticket_branch(number))?;
-        let range = format!("refs/heads/{}..refs/heads/{}", self.integration_branch(), self.ticket_branch(number));
+    pub fn branch_facts(&self, item: impl Into<Item>) -> Result<BranchFacts> {
+        let item = item.into();
+        let clean = self.worktree_clean(&self.ticket_dir(item))?;
+        self.on_branch(&self.ticket_dir(item), &self.ticket_branch(item))?;
+        let range = format!("refs/heads/{}..refs/heads/{}", self.integration_branch(), self.ticket_branch(item));
         let count = self.git(&self.project).a("rev-list").a("--count").a(range).ok()?;
         let ahead = count.trim().parse().map_err(|_| GitError(crate::t!("board.git.failed", command = "rev-list", message = count)))?;
         Ok(BranchFacts { ahead, clean })
     }
 
-    /// What a merger's Idle reads: whether ticket `number`'s branch is merged into integration,
-    /// and whether the integration worktree is clean, with no `MERGE_HEAD` left.
-    pub fn merger_facts(&self, number: u32) -> Result<MergerFacts> {
-        Ok(MergerFacts { merged: self.merged(&self.ticket_branch(number))?, clean: self.integration_clean()? })
+    /// What a merger's Idle reads: whether the item's branch is merged into integration, and
+    /// whether the integration worktree is clean, with no `MERGE_HEAD` left.
+    pub fn merger_facts(&self, item: impl Into<Item>) -> Result<MergerFacts> {
+        Ok(MergerFacts { merged: self.merged(&self.ticket_branch(item))?, clean: self.integration_clean()? })
     }
 
     /// Whether the integration worktree is clean, with no `MERGE_HEAD` left: the merge queue
@@ -306,21 +310,73 @@ impl Repo {
         Ok(clean)
     }
 
+    // --- review and the bug route (S11) ---
+
+    /// `sha`, if it is a full or abbreviated hex object name (so it can never be read as an
+    /// option or a range).
+    fn checked_sha<'s>(&self, sha: &'s str) -> Result<&'s str> {
+        let sha = sha.trim();
+        let hex = (4..=64).contains(&sha.len()) && sha.bytes().all(|b| b.is_ascii_hexdigit());
+        if hex { Ok(sha) } else { Err(bad_name(sha)) }
+    }
+
+    /// The review screen's diff: `git diff <base_sha>...devflow/<slug>/integration`, the
+    /// integration branch's committed tip against its merge base with the recorded sha (so after
+    /// "Use new base", or a replan that kept the branch, the base's own new commits are not
+    /// shown as removed: only the branch's changes, as the code-review prompt reads them), run in
+    /// the integration worktree (what is uncommitted there is not in it). No colour, no external
+    /// diff program, no text conversion, `a/` and `b/` prefixes and paths from the top, whatever
+    /// the user's config says.
+    pub fn diff(&self, base_sha: &str) -> Result<String> {
+        let sha = self.checked_sha(base_sha)?;
+        let dir = self.integration_dir();
+        if !dir.is_dir() {
+            return Err(GitError(crate::t!("board.git.no_worktree", path = dir.display())));
+        }
+        let branch = format!("refs/heads/{}", self.integration_branch());
+        self.git(&dir)
+            .a("diff")
+            .a("--no-color")
+            .a("--no-ext-diff")
+            .a("--no-textconv")
+            .a("--src-prefix=a/")
+            .a("--dst-prefix=b/")
+            .a("--no-relative")
+            .a(format!("{sha}...{branch}"))
+            .a("--")
+            .raw()
+    }
+
+    /// What the diagnose session's Idle reads from git: whether the integration branch has
+    /// commits since `base_sha`, whether its worktree is dirty, and whether that worktree is on
+    /// the integration branch. The design-change line comes from `FLOW.md`: the caller sets it
+    /// ([`review::design_change`](super::review::design_change)).
+    pub fn diagnose_facts(&self, base_sha: &str) -> Result<DiagnoseFacts> {
+        let sha = self.checked_sha(base_sha)?;
+        let dir = self.integration_dir();
+        let dirty = !self.worktree_clean(&dir)?;
+        let on_branch = self.on_branch(&dir, &self.integration_branch()).is_ok();
+        let range = format!("{sha}..refs/heads/{}", self.integration_branch());
+        let count = self.git(&self.project).a("rev-list").a("--count").a(range).ok()?;
+        let ahead: u32 = count.trim().parse().map_err(|_| GitError(crate::t!("board.git.failed", command = "rev-list", message = count)))?;
+        Ok(DiagnoseFacts { ahead: ahead > 0, dirty, on_branch, design_change: None })
+    }
+
     // --- merging ---
 
-    /// `git merge --no-ff` of ticket `number`'s branch in the integration worktree, never in the
+    /// `git merge --no-ff` of the item's branch (a ticket's or a fix's) in the integration worktree, never in the
     /// user's checkout. A conflict is aborted (`git merge --abort`) and reported as such; a
     /// refusal without one (a `pre-merge-commit` hook, no committer identity) is aborted too if
     /// it left a `MERGE_HEAD`, and reported with git's message. A merge the integration worktree
     /// already has begun is left alone, and refused.
-    pub fn merge(&self, number: u32) -> MergeOutcome {
-        match self.try_merge(number) {
+    pub fn merge(&self, item: impl Into<Item>) -> MergeOutcome {
+        match self.try_merge(item.into()) {
             Ok(outcome) => outcome,
             Err(e) => MergeOutcome::Failed(e.0),
         }
     }
 
-    fn try_merge(&self, number: u32) -> Result<MergeOutcome> {
+    fn try_merge(&self, item: Item) -> Result<MergeOutcome> {
         let dir = self.integration_dir();
         if !dir.is_dir() {
             return Err(GitError(crate::t!("board.git.no_worktree", path = dir.display())));
@@ -331,7 +387,7 @@ impl Repo {
         if let Err(e) = self.on_branch(&dir, &self.integration_branch()) {
             return Ok(MergeOutcome::Failed(e.0));
         }
-        let branch = self.ticket_branch(number);
+        let branch = self.ticket_branch(item);
         let out =
             self.git(&dir).a("merge").a("--no-ff").a("--no-edit").a("-m").a(format!("Merge {branch}")).a(format!("refs/heads/{branch}")).run()?;
         if out.ok {
@@ -349,15 +405,17 @@ impl Repo {
 
     // --- cleanup ---
 
-    /// Removes each ticket's worktree and branch where that is safe: only when its worktree is
-    /// clean and its branch merged into integration, `git worktree remove` and then
-    /// `git branch -d` with the integration worktree as cwd; never `--force`, never `-D`. A
-    /// ticket with neither worktree nor branch is skipped; the others are kept, with the reason.
-    pub fn cleanup(&self, numbers: &[u32]) -> Cleanup {
+    /// Removes each item's worktree and branch (a ticket's or a fix's) where that is safe: only
+    /// when its worktree is clean and its branch merged into integration, `git worktree remove`
+    /// and then `git branch -d` with the integration worktree as cwd; never `--force`, never
+    /// `-D`. An item with neither worktree nor branch is skipped; the others are kept, with the
+    /// reason.
+    pub fn cleanup<I: Into<Item> + Copy>(&self, items: &[I]) -> Cleanup {
         let mut out = Cleanup::default();
-        for &number in numbers {
-            let id = board::ticket_id(number);
-            let (dir, branch) = (self.ticket_dir(number), self.ticket_branch(number));
+        for &item in items {
+            let item: Item = item.into();
+            let id = item.id();
+            let (dir, branch) = (self.ticket_dir(item), self.ticket_branch(item));
             let has_branch = matches!(self.tip(&branch), Ok(Some(_)));
             if !dir.is_dir() && !has_branch {
                 continue;
@@ -472,9 +530,10 @@ impl Git {
         self
     }
 
-    /// Runs it; `Err` only when git could not be run.
-    fn run(&self) -> Result<Out> {
-        let out = Command::new("git")
+    /// The command, with the environment described above.
+    fn command(&self) -> Command {
+        let mut command = Command::new("git");
+        command
             .arg("-C")
             .arg(&self.dir)
             .args(&self.args)
@@ -485,9 +544,13 @@ impl Git {
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_MERGE_AUTOEDIT", "no")
             .env("GIT_EDITOR", "true")
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|e| GitError(crate::t!("board.git.not_run", error = e)))?;
+            .stdin(Stdio::null());
+        command
+    }
+
+    /// Runs it; `Err` only when git could not be run.
+    fn run(&self) -> Result<Out> {
+        let out = self.command().output().map_err(|e| GitError(crate::t!("board.git.not_run", error = e)))?;
         Ok(Out {
             ok: out.status.success(),
             code: out.status.code(),
@@ -501,5 +564,16 @@ impl Git {
     fn ok(&self) -> Result<String> {
         let out = self.run()?;
         if out.ok { Ok(out.stdout) } else { Err(out.error(&out.command)) }
+    }
+
+    /// [`Self::ok`] with stdout as git wrote it (a diff's spaces and last newline kept).
+    fn raw(&self) -> Result<String> {
+        let out = self.command().output().map_err(|e| GitError(crate::t!("board.git.not_run", error = e)))?;
+        if out.status.success() {
+            return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
+        }
+        let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        let message = if stderr.trim().is_empty() { stdout.trim() } else { stderr.trim() };
+        Err(GitError(crate::t!("board.git.failed", command = "diff", message = message)))
     }
 }

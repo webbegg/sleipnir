@@ -283,7 +283,7 @@ fn devflow_triage_the_flow_view_says_where_the_flow_stands() {
         ),
         ("paused", record(Phase::Paused, None), Some(paused), "Paused: needs Map", false, true),
         ("build", record(Phase::Build, None), None, "Ready to build", false, false),
-        ("diagnose", record(Phase::Diagnose, None), None, "Ready to diagnose", false, false),
+        ("diagnose", record(Phase::Diagnose, None), None, "Diagnosing the bug", false, false),
     ] {
         let mut rt = home();
         let doc = doc.clone();

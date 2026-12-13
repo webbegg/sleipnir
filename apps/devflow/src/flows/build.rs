@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 
 use super::{Flows, Key, flow_of, flow_of_mut};
 use crate::config::Role;
-use crate::flow::board::{self, Facts, FrontierError, MergeOutcome, MergerVerdict, TICKET_ROLES, Verdict};
+use crate::flow::board::{self, Facts, FrontierError, Item, MergeOutcome, MergerVerdict, TICKET_ROLES, Verdict};
 use crate::flow::tickets::Tickets;
 use crate::flow::worktrees::{Cleanup, Kept};
 use crate::session::saved::{Phase, Saved, SessionRecord, TicketState};
@@ -55,10 +55,6 @@ pub struct Board {
     pub plan_error: Option<FrontierError>,
     /// Worktrees and branches cleanup left in place, and why.
     pub kept: Vec<Kept>,
-    /// Every ticket is done: "Ready for review" (S11's code review comes with T13).
-    pub ready_for_review: bool,
-    /// `FLOW.md`'s Build row was written `done` (once per run).
-    pub build_done_written: bool,
     /// The capsule's list of agents is open.
     pub capsule: bool,
     /// When each ticket session devflow started began (Unix ms), for a card's elapsed time.
@@ -88,16 +84,16 @@ pub struct Cycle {
     pub new_base: bool,
     pub idles: Vec<Idle>,
     pub resolves: Vec<String>,
-    /// The done tickets to clean up (none of their sessions runs).
-    pub clean: Vec<u32>,
+    /// The done tickets and fixes to clean up (none of their sessions runs).
+    pub clean: Vec<Item>,
 }
 
 /// The done tickets of `record` that "Clean up" may remove: none of their ticket sessions runs or
 /// waits (a worktree an agent works in is never removed).
-fn cleanable(record: &crate::session::saved::FlowRecord) -> Vec<u32> {
+pub(super) fn cleanable(record: &crate::session::saved::FlowRecord) -> Vec<Item> {
     let active =
         |id: &str| record.sessions.iter().any(|s| s.ticket.as_deref() == Some(id) && crate::session::saved::ACTIVE.contains(&s.state.as_str()));
-    record.tickets.iter().filter(|t| t.state == TicketState::Done && !active(&t.id)).filter_map(|t| board::ticket_number(&t.id)).collect()
+    record.tickets.iter().filter(|t| t.state == TicketState::Done && !active(&t.id)).filter_map(|t| Item::parse(&t.id)).collect()
 }
 
 /// Takes the work waiting on `key`'s board for a cycle, if no worker runs and there is any. Before
@@ -109,8 +105,9 @@ pub fn take_cycle(saved: &Saved, flows: &mut Flows, key: &Key) -> Option<Cycle> 
         return None;
     }
     let started = record.integration_branch.is_some();
-    // Nothing to plan out of Build, or before Start build (there is no integration branch).
-    if record.phase != Phase::Build || (!started && !board.start_build) {
+    // Nothing to plan out of Build and Review (where a fix is handled like a ticket, S11), or
+    // before Start build (there is no integration branch).
+    if !matches!(record.phase, Phase::Build | Phase::Review) || (!started && !board.start_build) {
         board.plan_wanted = false;
         board.new_base = false;
         board.start_build = false;
@@ -140,7 +137,8 @@ pub fn take_cycle(saved: &Saved, flows: &mut Flows, key: &Key) -> Option<Cycle> 
 pub struct Act {
     pub key: Key,
     pub starts: Vec<(u32, Option<String>)>,
-    pub merge: Option<(String, u32, Option<String>)>,
+    /// The id, the item, and a ticket's file name (a fix has none).
+    pub merge: Option<(String, Item, Option<String>)>,
     pub done: bool,
 }
 
@@ -201,6 +199,9 @@ pub struct Outcome {
     pub save: bool,
     /// Run this act worker (the flow stays busy).
     pub act: Option<Act>,
+    /// Every ticket is merged: the flow is in Review now, and its code-review session starts
+    /// (S11).
+    pub code_review: bool,
 }
 
 /// `devflow/<slug>/<ticket>`: a ticket's branch.
@@ -232,15 +233,15 @@ pub struct TicketHandoff {
 
 /// The hand-off `session`'s new `state` calls for, if it is a ticket session (S10): only an end
 /// counts (Idle, Failed, Interrupted), only for the newest session of a ticket that is running in
-/// a flow that builds. Research and planning sessions are not ticket sessions, so their hand-offs
-/// are untouched.
+/// a flow that builds or reviews (a fix, S11). Research and planning sessions are not ticket
+/// sessions, so their hand-offs are untouched.
 pub fn ticket_handoff(saved: &Saved, session: &str, state: &RunState) -> Option<TicketHandoff> {
     let flow = saved.flows.iter().find(|f| f.sessions.iter().any(|s| s.id == session))?;
     let record = flow.sessions.iter().find(|s| s.id == session)?;
     let ticket = record.ticket.clone()?;
     board::handoff(record.role)?;
     let key = (flow.project.clone(), flow.slug.clone());
-    if flow.phase != Phase::Build || session_of(saved, &key, &ticket).map(|s| s.id.as_str()) != Some(session) {
+    if !matches!(flow.phase, Phase::Build | Phase::Review) || session_of(saved, &key, &ticket).map(|s| s.id.as_str()) != Some(session) {
         return None;
     }
     if flow.tickets.iter().find(|t| t.id == ticket)?.state != TicketState::Running {
@@ -362,17 +363,21 @@ fn gathered(sessions: &mut Sessions, flows: &mut Flows, key: &Key, facts: &Facts
         board::start_ticket(flow, number);
     }
     let file = |n: u32| tickets.get(n).map(|t| t.file.clone());
-    let merge = plan.merge.as_ref().and_then(|id| board::ticket_number(id).map(|n| (id.clone(), n, file(n))));
+    let item_file = |item: Item| if let Item::Ticket(n) = item { file(n) } else { None };
+    let merge = plan.merge.as_ref().and_then(|id| Item::parse(id).map(|item| (id.clone(), item, item_file(item))));
     board.plan_error = plan.error.clone();
-    board.ready_for_review = plan.done;
-    let done = plan.done && !board.build_done_written;
-    board.build_done_written |= plan.done;
+    // Every ticket merged in Build: the Build row is written done, and the flow goes on to code
+    // review (S11). In Review the plan only merges fixes.
+    let done = plan.done && flow.phase == Phase::Build;
+    if done {
+        flow.phase = Phase::Review;
+    }
     if plan.start.is_empty() && merge.is_none() && !done {
         board.busy = false;
-        return Outcome { save: true, act: None };
+        return Outcome { save: true, act: None, code_review: false };
     }
     let starts = plan.start.iter().map(|&n| (n, file(n))).collect();
-    Outcome { save: true, act: Some(Act { key: key.clone(), starts, merge, done }) }
+    Outcome { save: true, act: Some(Act { key: key.clone(), starts, merge, done }), code_review: done }
 }
 
 /// The agents the capsule counts: the flow's ticket sessions that run (`.0`) or wait on the user
