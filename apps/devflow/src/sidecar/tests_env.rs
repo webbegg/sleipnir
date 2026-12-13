@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -5,10 +6,9 @@ use std::time::{Duration, Instant};
 use super::env::{self, PROBE_TIMEOUT, ProbeCmd, live_env, lookup, parse_env, probe_env};
 use super::testutil::{Tmp, env as pairs, script};
 
-/// What a probe may run past its timeout: ending what it started.
-const OVERRUN: Duration = Duration::from_secs(1);
-/// An answer that ends what holds its pipe still comes "at once": ten times its usual cost.
-const AT_ONCE: Duration = Duration::from_secs(5);
+/// The timeout of a real probe that should answer: far above what answering takes, so a busy
+/// machine doesn't decide a test. Only a probe that hangs spends it, and none of these does.
+const ROOM: Duration = Duration::from_secs(20);
 
 fn probe_of(script: PathBuf) -> ProbeCmd {
     ProbeCmd::new(script, Vec::<OsString>::new())
@@ -81,7 +81,7 @@ fn devflow_opencode_live_env_uses_the_probed_path_for_lookup_and_the_sidecar() {
     let probe = script(tmp.path(), "probe", &format!("printf 'PATH={}\\0EXTRA=from-shell\\0'", bin.display()));
     let process = pairs(&[("PATH", "/usr/bin:/bin"), ("HOME", "/home/ada")]);
 
-    let probed = probe_env(&probe_of(probe), Duration::from_secs(5));
+    let probed = probe_env(&probe_of(probe), ROOM);
     assert!(probed.is_some());
     let live = live_env(probed, process.clone());
 
@@ -102,7 +102,7 @@ fn devflow_opencode_live_env_falls_back_to_the_process_env_when_the_probe_fails(
     let silent = script(tmp.path(), "silent", "exit 0");
     let missing = tmp.path().join("no-such-shell");
     for (name, probe) in [("exit 3", probe_of(failing)), ("no output", probe_of(silent)), ("no program", probe_of(missing))] {
-        let probed = probe_env(&probe, Duration::from_secs(5));
+        let probed = probe_env(&probe, ROOM);
         assert_eq!(probed, None, "{name}");
         assert_eq!(live_env(probed, process.clone()), process, "{name}");
     }
@@ -133,7 +133,7 @@ fn devflow_opencode_login_shell_probe_runs_the_shell_as_a_login_shell_printing_e
     assert_eq!(ProbeCmd::login_shell(None).program, OsString::from("/bin/sh"));
     assert_eq!(ProbeCmd::login_shell(Some(OsStr::new(""))).program, OsString::from("/bin/sh"));
     // The real thing, with /bin/sh: it answers, and has a PATH.
-    let live = probe_env(&ProbeCmd::login_shell(None), Duration::from_secs(5));
+    let live = probe_env(&ProbeCmd::login_shell(None), ROOM);
     assert!(live.is_some_and(|e| env::get(&e, "PATH").is_some()));
 }
 
@@ -152,7 +152,7 @@ fn devflow_opencode_probe_asks_an_interactive_login_shell_first() {
         "fakesh",
         "[ \"$2\" = -c ] && [ \"$3\" = 'env -0' ] || exit 9\ncase \"$1\" in *i*) printf 'PATH=/rc/bin\\0';; *) printf 'PATH=/bin\\0';; esac",
     );
-    let probed = probe_env(&ProbeCmd::login_shell(Some(shell.as_os_str())), Duration::from_secs(5));
+    let probed = probe_env(&ProbeCmd::login_shell(Some(shell.as_os_str())), ROOM);
     assert_eq!(path_of(&probed), Some(OsStr::new("/rc/bin")));
 }
 
@@ -160,7 +160,7 @@ fn devflow_opencode_probe_asks_an_interactive_login_shell_first() {
 fn devflow_opencode_probe_falls_back_to_a_plain_login_shell() {
     let tmp = Tmp::new();
     let login = |body: &str| ProbeCmd::login_shell(Some(script(tmp.path(), "fakesh", body).as_os_str()));
-    let timeout = Duration::from_secs(5);
+    let timeout = ROOM;
     let want = Some(OsStr::new("/login/bin"));
     for (name, body) in [
         ("-il fails", "case \"$1\" in -il) echo PATH=/never; exit 3;; *) printf 'PATH=/login/bin\\0';; esac"),
@@ -172,18 +172,68 @@ fn devflow_opencode_probe_falls_back_to_a_plain_login_shell() {
     assert_eq!(probe_env(&login("exit 3"), timeout), None);
 }
 
+/// The login-shell probe run by `probe_env_by` with a fake clock and runner, no processes and
+/// no real time: `outcome(flags)` is how long that command takes (the clock moves by it) and
+/// what it answers. Also returns each command run: its flags and the time it was given.
+fn probe_faked(timeout: Duration, outcome: impl Fn(&str) -> (Duration, Option<env::Env>)) -> (Option<env::Env>, Vec<(String, Duration)>) {
+    let clock = Cell::new(Instant::now());
+    let mut calls = Vec::new();
+    let probe = ProbeCmd::login_shell(Some(OsStr::new("/bin/zsh")));
+    let probed = env::probe_env_by(&probe, timeout, &|| clock.get(), &mut |p: &ProbeCmd, given: Duration| {
+        let flags = p.args[0].to_string_lossy().into_owned();
+        let (took, answer) = outcome(&flags);
+        clock.set(clock.get() + took);
+        calls.push((flags, given));
+        answer
+    });
+    (probed, calls)
+}
+
+fn secs(s: u64) -> Duration {
+    Duration::from_secs(s)
+}
+
+/// A hung `-il` (an rc file that waits for input) is cut at three fifths of the app's timeout,
+/// and `-l` gets what is left.
 #[test]
 fn devflow_opencode_probe_gives_a_hung_interactive_shell_only_part_of_the_time() {
-    let tmp = Tmp::new();
-    // `-il` hangs (an rc file that waits for input); `-l` answers.
-    let shell = script(tmp.path(), "fakesh", "case \"$1\" in -il) sleep 30;; *) printf 'PATH=/login/bin\\0';; esac");
-    let started = Instant::now();
-    // The app's own timeout: the answer only comes if the hung `-il` is cut early enough to
-    // leave `-l` its share, which a busy machine needs (a 2 s budget left it 0.8 s, too little
-    // under load).
-    let probed = probe_env(&ProbeCmd::login_shell(Some(shell.as_os_str())), PROBE_TIMEOUT);
-    assert_eq!(path_of(&probed), Some(OsStr::new("/login/bin")));
-    assert!(started.elapsed() < PROBE_TIMEOUT + OVERRUN, "waited {:?}", started.elapsed());
+    let login = pairs(&[("PATH", "/login/bin")]);
+    let (probed, calls) = probe_faked(PROBE_TIMEOUT, |flags| match flags {
+        "-il" => (secs(3), None),
+        _ => (Duration::from_millis(100), Some(login.clone())),
+    });
+    assert_eq!(calls, [("-il".to_owned(), secs(3)), ("-l".to_owned(), secs(2))]);
+    assert_eq!(probed, Some(login.clone()));
+
+    // Ending the hung `-il` took longer: `-l` gets only what is left.
+    let (probed, calls) = probe_faked(PROBE_TIMEOUT, |flags| match flags {
+        "-il" => (secs(4), None),
+        _ => (Duration::from_millis(100), Some(login.clone())),
+    });
+    assert_eq!(calls, [("-il".to_owned(), secs(3)), ("-l".to_owned(), secs(1))]);
+    assert_eq!(probed, Some(login.clone()));
+
+    // `-il` used all of it (or more): `-l` is not run, and there is no env.
+    for took in [secs(5), secs(6)] {
+        let (probed, calls) = probe_faked(PROBE_TIMEOUT, |flags| match flags {
+            "-il" => (took, None),
+            _ => (Duration::ZERO, Some(login.clone())),
+        });
+        assert_eq!(calls, [("-il".to_owned(), secs(3))], "-il took {took:?}");
+        assert_eq!(probed, None, "-il took {took:?}");
+    }
+}
+
+/// `-il` that answers is the answer: `-l` is never run.
+#[test]
+fn devflow_opencode_probe_runs_the_fallback_only_when_the_first_shell_fails() {
+    let rc = pairs(&[("PATH", "/rc/bin")]);
+    let (probed, calls) = probe_faked(PROBE_TIMEOUT, |flags| match flags {
+        "-il" => (Duration::from_millis(100), Some(rc.clone())),
+        _ => (Duration::ZERO, Some(pairs(&[("PATH", "/login/bin")]))),
+    });
+    assert_eq!(calls, [("-il".to_owned(), secs(3))]);
+    assert_eq!(probed, Some(rc));
 }
 
 fn is_running(pid: &str) -> bool {
@@ -191,22 +241,21 @@ fn is_running(pid: &str) -> bool {
 }
 
 /// A shell that left a background process holding stdout (an rc file's daemon) must not leak
-/// the reader thread or the process: the answer comes at once and the sleeper is ended.
+/// the reader thread or the process: the answer comes before the timeout (so well before the
+/// 30 s sleeper would end) and the sleeper is ended. No tighter bound: how long ending it takes
+/// is a chain of process starts, which a busy machine stretches.
 #[test]
 fn devflow_opencode_probe_ends_a_background_process_that_holds_the_pipe() {
     let tmp = Tmp::new();
     let pidfile = tmp.path().join("sleeper.pid");
     let probe = script(tmp.path(), "probe", &format!("printf 'PATH=/rc/bin\\0'\nsleep 30 &\necho $! > {}", pidfile.display()));
     let started = Instant::now();
-    // A long timeout, so "at once" (about two output tails, half a second) has a bound ten times
-    // that, which a busy machine doesn't overrun, and still far from the timeout or the sleeper.
-    let timeout = Duration::from_secs(20);
-    let probed = probe_env(&probe_of(probe), timeout);
-    assert!(started.elapsed() < AT_ONCE, "waited {:?}", started.elapsed());
+    let probed = probe_env(&probe_of(probe), ROOM);
+    assert!(started.elapsed() < ROOM, "waited {:?}", started.elapsed());
     assert_eq!(path_of(&probed), Some(OsStr::new("/rc/bin")));
 
     let pid = std::fs::read_to_string(&pidfile).unwrap().trim().to_owned();
-    let until = Instant::now() + Duration::from_secs(3);
+    let until = Instant::now() + Duration::from_secs(10);
     while is_running(&pid) && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -218,5 +267,5 @@ fn devflow_opencode_probe_ends_a_background_process_that_holds_the_pipe() {
 fn devflow_opencode_probe_fails_when_the_output_is_cut_at_the_cap() {
     let tmp = Tmp::new();
     let probe = script(tmp.path(), "probe", "echo PATH=/x; yes JUNK=1 | head -c 2000000");
-    assert_eq!(probe_env(&probe_of(probe), Duration::from_secs(5)), None);
+    assert_eq!(probe_env(&probe_of(probe), ROOM), None);
 }
