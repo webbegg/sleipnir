@@ -81,6 +81,14 @@ fn exported(dir: &Path) -> Vec<PathBuf> {
     files
 }
 
+/// The role sessions of `flow` (retro's own aside) with no export in `<dir>/sessions/`: the ones
+/// the export skipped, the server no longer having them.
+fn unexported(flow: &FlowRecord, dir: &Path) -> Vec<(Role, String)> {
+    let sessions = dir.join(export::SESSIONS_DIR);
+    let missing = |(i, s): &(usize, &SessionRecord)| s.role != Role::Retro && !sessions.join(export::session_file(*i, s.role)).is_file();
+    flow.sessions.iter().enumerate().filter(missing).map(|(_, s)| (s.role, s.id.clone())).collect()
+}
+
 /// The prompt a Retry gives a new code-review, retro, diagnose or fix session (D26): the one it
 /// was started with, made on the worker. `None` for any other role.
 pub(super) fn retry_prompt(flow: &FlowRecord, record: &SessionRecord, skills: &Path) -> Option<RolePrompt> {
@@ -99,7 +107,7 @@ pub(super) fn retry_prompt(flow: &FlowRecord, record: &SessionRecord, skills: &P
         match role {
             Role::CodeReview => prompt::code_review_prompt(&b, &flow.base_sha, &spec_of(&flow, &dir)),
             Role::Diagnose => prompt::diagnose_prompt(&b, &dir.join("FLOW.md")),
-            Role::Retro => prompt::retro_prompt(&skills, &dir, &flow.slug, &exported(&dir), &comment_files(&flow, &dir)),
+            Role::Retro => prompt::retro_prompt(&skills, &dir, &flow.slug, &exported(&dir), &unexported(&flow, &dir), &comment_files(&flow, &dir)),
             _ => {
                 let item = decide::fix_item(fix_round);
                 prompt::fix_prompt(&b, &dir.join(decide::comments_file(fix_round)), &branch_of(&flow.slug, &item.id()))
@@ -162,8 +170,8 @@ fn diagnose(client: &Client, env: &Env, flow: &FlowRecord, send: &dyn Fn(Msg)) -
 /// told those files, `FLOW.md` and the comments files.
 fn retro(client: &Client, env: &Env, flow: &FlowRecord, send: &dyn Fn(Msg)) -> Result<(), String> {
     let dir = flow_dir(&flow.project, &flow.slug);
-    let files = export::export_sessions(client, &dir, flow).map_err(|e| e.to_string())?;
-    let text = prompt::retro_prompt(&env.skills_dir, &dir, &flow.slug, &files, &comment_files(flow, &dir));
+    let exported = export::export_sessions(client, &dir, flow).map_err(|e| e.to_string())?;
+    let text = prompt::retro_prompt(&env.skills_dir, &dir, &flow.slug, &exported.written, &exported.skipped, &comment_files(flow, &dir));
     start_session(client, env, flow, New { role: Role::Retro, dir: &flow.project, phase: Phase::Retro }, &text, send)
 }
 
@@ -242,7 +250,8 @@ fn base_moved(repo: &Repo, flow: &FlowRecord) -> Result<Option<String>, String> 
 
 /// A flow session's Idle (S11), read now: code review opens the review screen on the diff,
 /// diagnose's verdict is read from git and `FLOW.md` (a design change's planning session is the
-/// UI thread's to start), retro marks the flow done in `FLOW.md`.
+/// UI thread's to start), retro marks the flow done in `FLOW.md`. Git that cannot be read makes
+/// the flow wait with `ReadFailed`: its Retry reads again, prompting no agent.
 fn idle(env: &Env, flow: &FlowRecord, session: &str, role: Role, send: &dyn Fn(Msg)) {
     let key = key_of(flow);
     let dir = flow_dir(&flow.project, &flow.slug);
@@ -250,25 +259,25 @@ fn idle(env: &Env, flow: &FlowRecord, session: &str, role: Role, send: &dyn Fn(M
         let note = review_files::retro_done(&dir).err().map(|e| e.to_string());
         return send(Msg::RetroDone { key, note });
     }
+    let failed = |reason: String| send(Msg::ReadFailed { key: key.clone(), session: session.to_owned(), reason });
     let repo = match Repo::new(&env.app_dir, &flow.project, &flow.slug) {
         Ok(repo) => repo,
-        Err(e) => return send(Msg::Waiting { key, reason: e.to_string() }),
+        Err(e) => return failed(e.to_string()),
     };
     match base_moved(&repo, flow) {
         Ok(Some(reason)) => return send(Msg::Waiting { key, reason }),
         Ok(None) => {}
-        Err(reason) => return send(Msg::Waiting { key, reason }),
+        Err(reason) => return failed(reason),
     }
     if role == Role::CodeReview {
         return send(Msg::Diff { key, diff: repo.diff(&flow.base_sha).map_err(|e| e.to_string()), select: true });
     }
-    let outcome = match repo.diagnose_facts(&flow.base_sha) {
-        Ok(mut facts) => {
-            facts.design_change = store::read(&dir.join("FLOW.md")).ok().and_then(|r| decide::design_change(&r.doc, flow.diagnose_log));
-            decide::diagnose_idle(&facts)
-        }
-        Err(e) => DiagnoseOutcome::Waiting(e.to_string()),
+    let mut facts = match repo.diagnose_facts(&flow.base_sha) {
+        Ok(facts) => facts,
+        Err(e) => return failed(e.to_string()),
     };
+    facts.design_change = store::read(&dir.join("FLOW.md")).ok().and_then(|r| decide::design_change(&r.doc, flow.diagnose_log));
+    let outcome = decide::diagnose_idle(&facts);
     if outcome == DiagnoseOutcome::Review
         && let Err(e) = review_files::diagnose_done(&dir)
     {
@@ -626,6 +635,14 @@ impl Link {
                 Some(Retry::Start(role)) => {
                     sessions.saved.flows[at].waiting = None;
                     self.start_role(sessions, flows, &key, role, settings, skills_dir);
+                    true
+                }
+                // The hand-off's read of git failed: read it again, no prompt to the agent.
+                Some(Retry::Read(handoff)) => {
+                    let flow = &mut sessions.saved.flows[at];
+                    (flow.waiting, flow.read_failed) = (None, None);
+                    flows.reviews.entry(key.clone()).or_default().taken = None;
+                    self.review_handoff(sessions, flows, handoff, settings, skills_dir);
                     true
                 }
                 None => false,

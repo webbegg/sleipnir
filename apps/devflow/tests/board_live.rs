@@ -464,3 +464,34 @@ fn devflow_board_live_a_restart_puts_a_ticket_left_starting_back_and_starts_it()
     assert_eq!(rig.flow().sessions.iter().filter(|s| s.ticket.as_deref() == Some("t02")).count(), 1, "started once");
     rig.link.close();
 }
+
+#[test]
+fn devflow_board_live_a_merge_removes_nothing_and_clean_up_removes_only_what_is_safe() {
+    let tmp = Tmp::new();
+    let dir = project(&tmp, &[("01-a.md", "None"), ("03-c.md", "None")]);
+    let api = FakeApi::new(&[]).with_sessions();
+    let mut rig = Rig::new(&api, &dir);
+    rig.start_build();
+    let repo = rig.repo();
+    let has_branch = |n: u32| !git(&dir, &["branch", "--list", &format!("devflow/export-csv/t{n:02}")]).is_empty();
+    for (n, file) in [(1, "a.txt"), (3, "c.txt")] {
+        let id = format!("t{n:02}");
+        commit(&repo.ticket_dir(n), file, "x\n");
+        let s = rig.session(&id).id;
+        rig.run(&s, "succeeded", json!({}));
+        rig.settle("the merge");
+        assert_eq!(rig.state(&id).0, TicketState::Done, "{id}");
+        // No cleanup after a merge (S10): an agent may still be there.
+        assert!(repo.ticket_dir(n).is_dir() && has_branch(n), "{id}'s worktree and branch stay after its merge");
+    }
+    // t03's worktree has work left in it: Clean up keeps it, and says why.
+    std::fs::write(repo.ticket_dir(3).join("wip.txt"), "half\n").unwrap();
+    rig.flows.actions.push(Action::CleanUp(rig.key.clone()));
+    rig.drain();
+    rig.settle("the cleanup");
+    assert!(!repo.ticket_dir(1).exists() && !has_branch(1), "t01 removed");
+    assert!(repo.ticket_dir(3).is_dir() && has_branch(3), "t03 kept");
+    let kept: Vec<(&str, &str)> = rig.flows.boards[&rig.key].kept.iter().map(|k| (k.what.as_str(), k.reason.as_str())).collect();
+    assert_eq!(kept, [("t03", "it has uncommitted changes")]);
+    rig.link.close();
+}

@@ -160,7 +160,8 @@ pub fn mark_ticket_done(flow_dir: &Path, file: &str) -> Result<()> {
         let now = std::fs::read(&path)?;
         if now == base {
             regular(&path)?;
-            sleipnir_settings::durable::write(&path, new.as_bytes())?;
+            // A link swapped in after the check is replaced, never written through.
+            sleipnir_settings::durable::write_no_follow(&path, new.as_bytes())?;
             return Ok(());
         }
         base = now;

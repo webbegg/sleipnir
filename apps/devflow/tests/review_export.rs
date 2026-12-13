@@ -136,7 +136,9 @@ fn devflow_review_export_sessions_writes_each_role_session_in_record_order() {
         ("GET /api/session/i1/message?limit=200&order=asc", 200, page(vec![user(1, "build t01")])),
     ]);
     let f = flow(vec![session("r1", Role::Research, None), session("p1", Role::Planning, None), session("i1", Role::Implementer, Some("t01"))]);
-    let written = export::export_sessions(&api.client, tmp.path(), &f).unwrap();
+    let exported = export::export_sessions(&api.client, tmp.path(), &f).unwrap();
+    assert!(exported.skipped.is_empty());
+    let written = exported.written;
     let dir = tmp.path().join("sessions");
     assert_eq!(written, [dir.join("01-research.md"), dir.join("02-planning.md"), dir.join("03-implementer.md")]);
     let read = |p: &PathBuf| std::fs::read_to_string(p).unwrap();
@@ -152,8 +154,9 @@ fn devflow_review_export_sessions_skips_a_gone_session_and_stops_on_other_errors
         ("GET /api/session/x1/message?limit=200&order=asc", 500, json!("boom")),
     ]);
     let gone = flow(vec![session("g1", Role::Research, None), session("r1", Role::Planning, None)]);
-    let written = export::export_sessions(&api.client, tmp.path(), &gone).unwrap();
-    assert_eq!(written, [tmp.path().join("sessions").join("02-planning.md")], "a session the server no longer has is skipped");
+    let exported = export::export_sessions(&api.client, tmp.path(), &gone).unwrap();
+    assert_eq!(exported.written, [tmp.path().join("sessions").join("02-planning.md")], "a session the server no longer has is skipped");
+    assert_eq!(exported.skipped, [(Role::Research, "g1".to_owned())], "and named");
     let broken = flow(vec![session("x1", Role::Research, None)]);
     assert!(export::export_sessions(&api.client, tmp.path(), &broken).is_err());
 }

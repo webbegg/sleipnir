@@ -684,3 +684,51 @@ fn devflow_review_live_comments_stay_when_their_file_cannot_be_written() {
     assert!(rig.newest(Role::Fix).is_none());
     rig.link.close();
 }
+
+#[test]
+fn devflow_review_live_retros_prompt_names_a_session_the_server_no_longer_has() {
+    let (tmp, api) = (Tmp::new(), FakeApi::new(&[]).with_sessions());
+    let (_dir, mut rig) = reviewed(&tmp, &api);
+    let (implementer, cr) = (rig.of(Role::Implementer).id, rig.of(Role::CodeReview).id);
+    // The server still has code review's session; the implementer's is gone (a 404).
+    api.set(&format!("GET /api/session/{cr}/message?limit=200&order=asc"), 200, json!({ "data": [], "cursor": { "next": null } }));
+    rig.act(Action::RunRetro(rig.key.clone()), "retro to start");
+    let text = prompt_of(&api, &rig.of(Role::Retro).id);
+    assert!(text.contains("could not be exported") && text.contains(&format!("- implementer session {implementer}\n")), "{text}");
+    assert!(!text.contains(&format!("codeReview session {cr}")), "{text}");
+    rig.link.close();
+}
+
+#[test]
+fn devflow_review_live_retry_after_a_failed_handoff_read_reads_again_and_prompts_nobody() {
+    let (tmp, api) = (Tmp::new(), FakeApi::new(&[]).with_sessions());
+    let (dir, mut rig) = diagnosing(&tmp, &api);
+    let integration = rig.repo().integration_dir();
+    let diagnose = rig.of(Role::Diagnose).id;
+    commit(&integration, "fix.txt", "fixed\n");
+    // The integration worktree is not there when diagnose goes Idle: git cannot be read.
+    let away = integration.with_extension("away");
+    std::fs::rename(&integration, &away).unwrap();
+    rig.run(&diagnose, "succeeded", json!({}));
+    rig.until("the wait", |r| r.flow().waiting.is_some());
+    rig.settle("the read");
+    assert_eq!(rig.flow().phase, Phase::Diagnose);
+    // The wait survives a restart.
+    rig.link.close();
+    let saved = rig.sessions.saved.clone();
+    let data = std::mem::replace(&mut rig.data, Tmp::new());
+    let mut rig = Rig::restart(&api, &dir, data, &saved);
+    rig.settle("the restore");
+    assert!(rig.flow().waiting.is_some(), "{:#?}", rig.flow());
+    // The cause fixed, Retry reads git again; the agent is told nothing.
+    std::fs::rename(&away, &integration).unwrap();
+    let told = |api: &FakeApi| api.routes().iter().filter(|r| r.starts_with(&format!("POST /api/session/{diagnose}/"))).count();
+    let before = told(&api);
+    rig.act(Action::RetryFlow(rig.key.clone()), "the retry");
+    rig.until("the read", |r| r.flow().phase != Phase::Diagnose || r.of(Role::Diagnose).id != diagnose);
+    rig.settle("code review's start");
+    assert_eq!((rig.flow().phase, rig.flow().waiting.as_deref()), (Phase::Review, None), "{:#?}", rig.flow());
+    assert_eq!(rig.of(Role::Diagnose).id, diagnose, "no new diagnose session");
+    assert_eq!(told(&api), before, "no prompt to the diagnose session: {:?}", api.routes());
+    rig.link.close();
+}

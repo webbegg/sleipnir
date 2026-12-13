@@ -10,7 +10,8 @@
 //! (see [`crate::flow::review`]): its hand-off and merge are T12's, and a merged fix reloads the
 //! diff here ([`fix_merged`]).
 //!
-//! What persists is `flows.json`'s: the phase, the fix round, the fix records and the sessions.
+//! What persists is `flows.json`'s: the phase, the fix round, the fix records, the sessions, and
+//! whether a wait is a hand-off's failed read of git ([`read_failed`]).
 //! The diff and the comments are this state only: the diff is read again from git after a
 //! restart, and comments not yet sent are lost with it.
 
@@ -233,17 +234,29 @@ pub fn comments_of(review: &Review) -> Vec<Comment> {
 }
 
 /// What Retry on a waiting flow does in Diagnose, Review or Retro (D26): retries the phase's
-/// newest flow session, or starts it when it never was (its start failed).
+/// newest flow session, starts it when it never was (its start failed), or reads its Idle again
+/// when that read is what failed ([`read_failed`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Retry {
     Session(String),
     Start(Role),
+    Read(FlowHandoff),
+}
+
+/// Whether `flow` waits because a flow session's Idle could not be read from git: its wait is
+/// the one [`Msg::ReadFailed`] set.
+pub fn read_failed(flow: &FlowRecord) -> bool {
+    flow.read_failed.is_some() && flow.read_failed == flow.waiting
 }
 
 /// Retry's target for `flow`, if it is in Diagnose, Review or Retro.
 pub fn retry(flow: &FlowRecord) -> Option<Retry> {
     let role = phase_role(flow.phase)?;
     Some(match newest(flow, role) {
+        Some(s) if read_failed(flow) && s.state == "idle" => {
+            let key = (flow.project.clone(), flow.slug.clone());
+            Retry::Read(FlowHandoff { key, session: s.id.clone(), role, how: How::Read })
+        }
         Some(s) => Retry::Session(s.id.clone()),
         None => Retry::Start(role),
     })
@@ -338,6 +351,13 @@ pub enum Msg {
         key: Key,
         reason: String,
     },
+    /// `session`'s Idle could not be read from git (git's message): the flow waits, and Retry
+    /// reads again.
+    ReadFailed {
+        key: Key,
+        session: String,
+        reason: String,
+    },
     /// The diff, or git's message; `select` opens the Review tab (code review went Idle).
     Diff {
         key: Key,
@@ -392,6 +412,7 @@ impl Msg {
             | Msg::DiagnoseBegun { key, .. }
             | Msg::Diagnosed { key, .. }
             | Msg::Waiting { key, .. }
+            | Msg::ReadFailed { key, .. }
             | Msg::Diff { key, .. }
             | Msg::RetroDone { key, .. }
             | Msg::Cleaned { key, .. }
@@ -515,6 +536,21 @@ pub fn apply(sessions: &mut Sessions, flows: &mut Flows, msg: Msg) -> Outcome {
         Msg::Waiting { key, reason } => {
             if let Some(flow) = flow_of_mut(&mut sessions.saved, &key) {
                 flow.waiting = Some(reason);
+                out.save = true;
+            }
+        }
+        Msg::ReadFailed { key, session, reason } => {
+            let Some(flow) = flow_of_mut(&mut sessions.saved, &key) else { return out };
+            let review = flows.reviews.entry(key).or_default();
+            let role = flow.sessions.iter().find(|s| s.id == session).map(|s| s.role);
+            if role == Some(Role::CodeReview) && review.load == Load::Loading {
+                review.load = Load::Failed(reason.clone());
+                out.load = std::mem::take(&mut review.reload);
+            }
+            let current = phase_role(flow.phase).and_then(|r| newest(flow, r)).is_some_and(|s| s.id == session);
+            if current && flow.waiting.is_none() {
+                flow.waiting = Some(reason.clone());
+                flow.read_failed = Some(reason);
                 out.save = true;
             }
         }
