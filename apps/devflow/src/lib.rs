@@ -146,5 +146,5 @@ fn unsupported_version() -> Problem {
 }
 
 fn missing_skills() -> Problem {
-    Problem::MissingSkills { path: "/Users/ada/projects/_proto/marcsh/marcsh-matt/skills".into() }
+    Problem::MissingSkills { path: "/Users/ada/.marcsh/packs/webbegg/marcsh-matt/skills".into() }
 }

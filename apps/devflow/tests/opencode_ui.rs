@@ -77,7 +77,7 @@ fn devflow_opencode_home_problems_name_what_was_found_and_open_the_settings() {
     for (name, page, found) in [
         ("state-no-binary", "devflow-no-binary", "Looked for “opencode” on PATH"),
         ("state-unsupported-version", "devflow-unsupported-version", "Found 2.3.0. Devflow supports 2.4.x."),
-        ("state-missing-skills", "devflow-missing-skills", "no folder at /Users/ada/projects/_proto/marcsh/marcsh-matt/skills"),
+        ("state-missing-skills", "devflow-missing-skills", "no folder at /Users/ada/.marcsh/packs/webbegg/marcsh-matt/skills"),
     ] {
         let mut rt = scene(name);
         assert!(shown(&rt, page), "{name}: {:?}", texts(&rt));

@@ -14,8 +14,9 @@ use sleipnir_settings::durable;
 /// The settings file's name inside the app's data folder.
 pub const FILE: &str = "devflow.json";
 
-/// Where Matt's skills are kept unless the setting says otherwise (D10).
-pub const DEFAULT_SKILLS_DIR: &str = "~/projects/_proto/marcsh/marcsh-matt/skills";
+/// Where Matt's skills are kept unless the setting says otherwise (D10): the folder marcsh's
+/// `/agents install webbegg/marcsh-matt` installs the pack into.
+pub const DEFAULT_SKILLS_DIR: &str = "~/.marcsh/packs/webbegg/marcsh-matt/skills";
 
 /// The opencode program unless the setting says otherwise; found on the (login shell's) `PATH`.
 pub const DEFAULT_OPENCODE: &str = "opencode";
@@ -248,7 +249,7 @@ mod tests {
     fn devflow_opencode_settings_defaults_follow_the_spec() {
         let s = Settings::default();
         assert_eq!(s.opencode_path, "opencode");
-        assert_eq!(s.skills_dir, "~/projects/_proto/marcsh/marcsh-matt/skills");
+        assert_eq!(s.skills_dir, "~/.marcsh/packs/webbegg/marcsh-matt/skills");
         for role in [Role::Research, Role::Implementer, Role::Merger, Role::Fix, Role::Diagnose] {
             assert_eq!(s.models.get(role), "claude-agent/sonnet", "{role:?}");
         }
@@ -321,7 +322,7 @@ mod tests {
             assert_eq!(expand(given, home), PathBuf::from(want), "{given}");
         }
         let s = Settings::default();
-        assert_eq!(s.skills_path(home), PathBuf::from("/home/ada/projects/_proto/marcsh/marcsh-matt/skills"));
+        assert_eq!(s.skills_path(home), PathBuf::from("/home/ada/.marcsh/packs/webbegg/marcsh-matt/skills"));
         assert_eq!(s.opencode_program(home), "opencode");
     }
 
