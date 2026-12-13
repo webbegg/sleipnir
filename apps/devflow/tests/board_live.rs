@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use fake_api::FakeApi;
@@ -104,7 +105,13 @@ struct Rig {
     settings: Settings,
     data: Tmp,
     key: Key,
+    /// A tick each time a worker sends the link something (the link's waker).
+    wakes: Receiver<()>,
 }
+
+/// How long [`Rig::until`] waits with no worker sending anything before it gives up: a backstop
+/// for a hang, not a budget for the work (a slow machine only makes the workers send later).
+const STALL: Duration = Duration::from_secs(120);
 
 impl Rig {
     /// Devflow restarted with `project`'s flow in Build, connected to `api`.
@@ -115,11 +122,18 @@ impl Rig {
     /// Devflow restarted on the data folder `data`, with `flows.json` as `saved`.
     fn restart(api: &FakeApi, project: &Path, data: Tmp, saved: &Saved) -> Rig {
         saved::save(&data.0, saved).unwrap();
-        let mut link = Link::new(Arc::new(|| {}), data.0.clone());
+        let (wake, wakes) = mpsc::channel();
+        let mut link = Link::new(
+            Arc::new(move || {
+                let _ = wake.send(());
+            }),
+            data.0.clone(),
+        );
         let mut sessions = Sessions::default();
         link.connect(&api.url, "pw", &mut sessions);
         let key = (project.to_owned(), SLUG.to_owned());
-        let mut rig = Rig { link, sessions, terminals: Terminals::default(), flows: Flows::default(), settings: Settings::default(), data, key };
+        let mut rig =
+            Rig { link, sessions, terminals: Terminals::default(), flows: Flows::default(), settings: Settings::default(), data, key, wakes };
         rig.drain();
         rig
     }
@@ -129,12 +143,22 @@ impl Rig {
         live_sessions::drain(&mut self.link, &mut self.sessions, &mut self.terminals, &mut self.flows, &self.settings, skills);
     }
 
+    /// Drains until `done`, woken by what the workers send rather than by the clock: it fails only
+    /// when no worker has sent anything for [`STALL`], however long the work takes in all. (It also
+    /// drains every 50 ms, for a condition on the fake server's requests, which wake nothing.)
     fn until(&mut self, what: &str, done: impl Fn(&Rig) -> bool) {
-        let until = Instant::now() + Duration::from_secs(20);
-        while !done(self) {
+        let mut heard = Instant::now();
+        loop {
             self.drain();
-            assert!(Instant::now() < until, "timed out waiting for {what}: {:#?} {:?}", self.flow(), self.flows.boards.get(&self.key));
-            std::thread::sleep(Duration::from_millis(10));
+            if done(self) {
+                return;
+            }
+            match self.wakes.recv_timeout(Duration::from_millis(50)) {
+                Ok(()) => heard = Instant::now(),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => panic!("the link is gone, waiting for {what}"),
+            }
+            assert!(heard.elapsed() < STALL, "stalled waiting for {what}: {:#?} {:?}", self.flow(), self.flows.boards.get(&self.key));
         }
     }
 

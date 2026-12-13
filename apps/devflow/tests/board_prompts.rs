@@ -4,7 +4,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use sleipnir_devflow::config::Role;
 use sleipnir_devflow::session::prompt::{self, Build};
@@ -49,8 +49,9 @@ fn devflow_board_every_worktree_role_prompt_holds_the_branch_safety_rules() {
 #[test]
 fn devflow_board_the_implementer_prompt_names_its_files_and_branches() {
     let ticket = Path::new("/work/app/.scratch/export-csv/issues/02-add-button.md");
-    let text = prompt::implementer_prompt(&build(), ticket, "devflow/export-csv/t02");
+    let text = prompt::implementer_prompt(&build(), ticket, "devflow/export-csv/t02", &[]);
     assert_rules(&text, "the implementer prompt");
+    assert!(!text.contains("Planning wrote"), "no planning docs, no line:\n{text}");
     for want in [
         "/work/app/.scratch/export-csv/spec.md",
         "/work/app/.scratch/export-csv/issues/02-add-button.md",
@@ -62,6 +63,15 @@ fn devflow_board_the_implementer_prompt_names_its_files_and_branches() {
     ] {
         assert!(text.contains(want), "missing {want:?}:\n{text}");
     }
+}
+
+#[test]
+fn devflow_board_the_implementer_prompt_names_the_planning_docs_its_worktree_lacks() {
+    let ticket = Path::new("/work/app/.scratch/export-csv/issues/02-add-button.md");
+    let docs = [PathBuf::from("/work/app/GLOSSARY.md"), PathBuf::from("/work/app/docs/adr/0001-csv.md")];
+    let text = prompt::implementer_prompt(&build(), ticket, "devflow/export-csv/t02", &docs);
+    let want = "Planning wrote docs your worktree does not have; read them in the project: /work/app/GLOSSARY.md, /work/app/docs/adr/0001-csv.md.\n";
+    assert!(text.contains(want), "missing {want:?}:\n{text}");
 }
 
 #[test]

@@ -617,3 +617,28 @@ fn devflow_board_a_worktree_not_on_its_own_branch_is_never_merged_into_nor_hande
     assert_eq!(repo.merge(1), MergeOutcome::Merged);
     assert_eq!(repo.branch_facts(2), Ok(BranchFacts { ahead: 1, clean: true }));
 }
+
+#[test]
+fn devflow_board_planning_docs_are_the_untracked_or_modified_ones_in_the_project() {
+    let fx = fixture("main");
+    assert!(worktrees::planning_docs(&fx.project).is_empty(), "none written");
+    // A committed CONTEXT.md is in every worktree: named only once it is changed.
+    std::fs::write(fx.project.join("CONTEXT.md"), "ctx\n").unwrap();
+    git(&fx.project, &["add", "CONTEXT.md"]);
+    git(&fx.project, &["commit", "-q", "-m", "ctx"]);
+    std::fs::create_dir_all(fx.project.join("docs/adr")).unwrap();
+    std::fs::write(fx.project.join("docs/adr/0001-csv.md"), "adr\n").unwrap();
+    std::fs::write(fx.project.join("GLOSSARY.md"), "words\n").unwrap();
+    std::fs::write(fx.project.join("NOTES.md"), "not a planning doc\n").unwrap();
+    assert_eq!(worktrees::planning_docs(&fx.project), vec![fx.project.join("GLOSSARY.md"), fx.project.join("docs/adr/0001-csv.md")]);
+    std::fs::write(fx.project.join("CONTEXT.md"), "ctx, changed\n").unwrap();
+    assert_eq!(
+        worktrees::planning_docs(&fx.project),
+        vec![fx.project.join("CONTEXT.md"), fx.project.join("GLOSSARY.md"), fx.project.join("docs/adr/0001-csv.md")]
+    );
+    // A deleted one is in no folder to read.
+    std::fs::remove_file(fx.project.join("CONTEXT.md")).unwrap();
+    assert_eq!(worktrees::planning_docs(&fx.project), vec![fx.project.join("GLOSSARY.md"), fx.project.join("docs/adr/0001-csv.md")]);
+    let plain = Tmp::new();
+    assert!(worktrees::planning_docs(&plain.0).is_empty(), "not a repo");
+}

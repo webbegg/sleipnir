@@ -115,6 +115,7 @@ pub fn apply(sessions: &mut Sessions, flows: &mut Flows, msg: Msg) -> bool {
         }
         Msg::ResumeFailed(key, message) => {
             flows.resuming.remove(&key);
+            flows.resume_running.remove(&key);
             flows.error = Some(message);
             false
         }
@@ -148,6 +149,7 @@ fn record_of<'a>(saved: &'a mut Saved, key: &Key, base_branch: &str) -> &'a mut 
 fn start(sessions: &mut Sessions, flows: &mut Flows, started: Started) -> bool {
     let Started { key, kind, base_branch, phase, session, doc, focus } = started;
     flows.resuming.remove(&key);
+    flows.resume_running.remove(&key);
     let (id, role) = (session.id.clone(), session.role);
     let record = record_of(&mut sessions.saved, &key, &base_branch);
     if kind.is_some() {
@@ -176,6 +178,7 @@ fn start(sessions: &mut Sessions, flows: &mut Flows, started: Started) -> bool {
 fn open(sessions: &mut Sessions, flows: &mut Flows, opened: Opened) -> bool {
     let Opened { key, next, base_branch, doc } = opened;
     flows.resuming.remove(&key);
+    flows.resume_running.remove(&key);
     keep_doc(flows, &key, doc);
     let saves = !matches!(next, Next::ReadOnly | Next::Planning | Next::Waiting(_));
     if saves {

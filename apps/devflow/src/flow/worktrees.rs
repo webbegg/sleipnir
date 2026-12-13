@@ -493,6 +493,29 @@ fn resolve(path: &Path) -> PathBuf {
     }
 }
 
+// --- planning docs ---
+
+/// The docs planning may write at the project root beside its flow folder (S7): a glossary, a
+/// context file and ADRs.
+const PLANNING_DOCS: [&str; 3] = ["GLOSSARY.md", "CONTEXT.md", "docs/adr"];
+
+/// The planning docs in `project`'s own checkout that a worktree lacks: the untracked and the
+/// modified ones (not ignored, not deleted), as absolute paths, sorted. Empty when there are
+/// none, or when git cannot tell (the prompts then name none). Blocks on `git`: call it from a
+/// worker.
+pub fn planning_docs(project: &Path) -> Vec<PathBuf> {
+    let mut git =
+        Git { dir: project.to_owned(), args: Vec::new() }.a("ls-files").a("-z").a("--others").a("--modified").a("--exclude-standard").a("--");
+    for doc in PLANNING_DOCS {
+        git = git.a(doc);
+    }
+    let Ok(out) = git.ok() else { return Vec::new() };
+    let mut docs: Vec<PathBuf> = out.split('\0').filter(|p| !p.is_empty()).map(|p| project.join(p)).filter(|p| p.is_file()).collect();
+    docs.sort();
+    docs.dedup();
+    docs
+}
+
 // --- running git ---
 
 /// What a `git` call said.

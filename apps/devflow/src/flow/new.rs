@@ -112,21 +112,8 @@ pub fn create(project: &Path, title: &str, request: &str) -> io::Result<Created>
     let base = triage::slug(title);
     // Whatever is at the path counts, a link too (even a dangling one): `exists` follows links.
     let taken = |s: &str| scratch.join(s).symlink_metadata().is_ok();
-    let mut slug = triage::unique(&base, taken);
-    // `create_dir` fails if the path appeared meanwhile: take the next free one. It never follows
-    // a link, so nothing is written through one.
-    let mut tries = 0;
-    let dir = loop {
-        let dir = scratch.join(&slug);
-        match std::fs::create_dir(&dir) {
-            Ok(()) => break dir,
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && tries < 100 => {
-                tries += 1;
-                slug = triage::unique(&base, taken);
-            }
-            Err(e) => return Err(e),
-        }
-    };
+    // `create_dir` never follows a link, so nothing is written through one.
+    let (slug, dir) = make_dir(&scratch, &base, taken, |dir| std::fs::create_dir(dir))?;
     let flow_md = FlowDoc::new(&slug, request).to_text();
     if let Err(e) = sleipnir_settings::durable::write(&dir.join("FLOW.md"), flow_md.as_bytes()) {
         // The folder just made goes again (if it is still empty), so a retry takes the slug.
@@ -134,6 +121,30 @@ pub fn create(project: &Path, title: &str, request: &str) -> io::Result<Created>
         return Err(e);
     }
     Ok(Created { slug, dir, flow_md })
+}
+
+/// Makes the folder of the first slug from `base` not `taken`, in `scratch`, with `create_dir`:
+/// one that fails because the path appeared meanwhile takes the next free slug (up to 100
+/// times). The slug and the folder made.
+fn make_dir(
+    scratch: &Path,
+    base: &str,
+    taken: impl Fn(&str) -> bool,
+    mut create_dir: impl FnMut(&Path) -> io::Result<()>,
+) -> io::Result<(String, PathBuf)> {
+    let mut slug = triage::unique(base, &taken);
+    let mut tries = 0;
+    loop {
+        let dir = scratch.join(&slug);
+        match create_dir(&dir) {
+            Ok(()) => return Ok((slug, dir)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && tries < 100 => {
+                tries += 1;
+                slug = triage::unique(base, &taken);
+            }
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 /// Undoes [`create`] when what follows it fails (the server refuses the research session), so a
@@ -176,4 +187,43 @@ fn discard_dir(dir: &Path, flow_md: &[u8]) -> bool {
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::collections::BTreeSet;
+
+    use super::*;
+
+    #[test]
+    fn devflow_triage_a_folder_that_appears_after_the_check_takes_the_next_slug() {
+        // `export-csv` is free when checked, then made by someone else before `create_dir`.
+        let on_disk: RefCell<BTreeSet<String>> = RefCell::new(BTreeSet::new());
+        let tried = RefCell::new(Vec::new());
+        let scratch = Path::new("/p/.scratch");
+        let made = make_dir(
+            scratch,
+            "export-csv",
+            |s| on_disk.borrow().contains(s),
+            |dir| {
+                let name = dir.file_name().unwrap().to_string_lossy().into_owned();
+                tried.borrow_mut().push(name.clone());
+                if name == "export-csv" {
+                    on_disk.borrow_mut().insert(name);
+                    return Err(io::Error::from(io::ErrorKind::AlreadyExists));
+                }
+                on_disk.borrow_mut().insert(name);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(made, ("export-csv-2".to_owned(), scratch.join("export-csv-2")));
+        assert_eq!(*tried.borrow(), ["export-csv", "export-csv-2"]);
+        // Another error is not retried, and one that never ends gives up.
+        let denied = make_dir(scratch, "a", |_| false, |_| Err(io::Error::from(io::ErrorKind::PermissionDenied)));
+        assert_eq!(denied.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        let always = make_dir(scratch, "a", |_| false, |_| Err(io::Error::from(io::ErrorKind::AlreadyExists)));
+        assert_eq!(always.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+    }
 }

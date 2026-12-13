@@ -53,7 +53,8 @@ fn list(t: Theme, st: &State, version: &str, address: &str) -> El {
     let body = if rows.is_empty() {
         EmptyState::new("devflow-flows", &icons::FOLDER, t!("home.flows.empty")).hint(t!("home.flows.hint")).build(t)
     } else {
-        let list = rows.iter().enumerate().map(|(i, r)| flow_row(t, i, r, st.flows.resuming.contains(&r.key)));
+        let busy = |key: &Key| st.flows.resuming.contains(key) || st.flows.resume_running.contains(key);
+        let list = rows.iter().enumerate().map(|(i, r)| flow_row(t, i, r, busy(&r.key)));
         col().key("devflow-flow-list").w_full().px(32.0).gap(SPACE.sm).children(list)
     };
     let error =

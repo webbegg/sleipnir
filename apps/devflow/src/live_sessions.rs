@@ -45,6 +45,11 @@ pub enum Msg {
         old: String,
         new: String,
     },
+    /// A Retry of `session` (its id before any replacement) ended: why it failed, if it did.
+    Retried {
+        session: String,
+        error: Option<String>,
+    },
     /// The server refused a form's reply, or the reply failed (S8): the dock opens again on the
     /// question the message names.
     Refused {
@@ -162,18 +167,14 @@ impl Link {
         self.ptys.set_binary(binary);
     }
 
-    /// Stops reading events and removes every open PTY (the app closes, S12). It waits for each
-    /// removal, so the server is still there to take them: the caller stops it afterwards.
+    /// Stops reading events and removes every open PTY (the app closes, S12). It waits for the
+    /// removals, so the server is still there to take them: the caller stops it afterwards.
     pub fn close(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
         self.unwatch();
         let open = self.ptys.registry.close();
         if let Some(client) = self.client.take() {
-            for pty in open {
-                if let Err(e) = client.pty_remove(&pty.dir, &pty.id) {
-                    sleipnir_shell::log::warn(format_args!("couldn't remove terminal {}: {e}", pty.id));
-                }
-            }
+            live_terminals::remove_all(&client, open);
         }
     }
 
@@ -347,9 +348,10 @@ impl Link {
                     let unprompted = sessions.saved.flows.iter().any(|f| f.unprompted.contains(&session));
                     self.call("devflow-retry", move |client, out| {
                         let old = session.clone();
-                        control::retry(client, &session, &model, &dir, &role_prompt(), unprompted, |new| {
+                        let result = control::retry(client, &session, &model, &dir, &role_prompt(), unprompted, |new| {
                             out.send(Msg::Replaced { old, new: new.to_owned() });
-                        })?;
+                        });
+                        out.send(Msg::Retried { session, error: result.err().map(|e| e.to_string()) });
                         Ok(())
                     });
                 }
@@ -380,7 +382,7 @@ pub fn retry_inputs(sessions: &Sessions, skills_dir: &Path, session: &str) -> Op
             return Some((record.dir.clone(), prompt));
         }
         let item = record.ticket.as_deref().and_then(crate::flow::board::Item::parse);
-        let (role, slug, kind, skills) = (record.role, flow.slug.clone(), flow.kind, skills_dir.to_owned());
+        let (role, slug, kind, skills, project) = (record.role, flow.slug.clone(), flow.kind, skills_dir.to_owned(), flow.project.clone());
         let integration = flow.integration_branch.clone().unwrap_or_else(|| format!("devflow/{slug}/integration"));
         let prompt: RolePrompt = match (role, item) {
             (Role::Merger, Some(item)) | (Role::Implementer, Some(item @ crate::flow::board::Item::Ticket(_))) => Box::new(move || {
@@ -393,7 +395,7 @@ pub fn retry_inputs(sessions: &Sessions, skills_dir: &Path, session: &str) -> Op
                 };
                 let tickets = crate::flow::tickets::Tickets::read(&flow_dir.join("issues"));
                 let file = tickets.get(n).map(|t| flow_dir.join("issues").join(&t.file)).unwrap_or_else(|| flow_dir.join("issues"));
-                prompt::implementer_prompt(&names, &file, &branch)
+                prompt::implementer_prompt(&names, &file, &branch, &crate::flow::worktrees::planning_docs(&project))
             }),
             _ => Box::new(move || prompt::role_prompt_for(role, &skills, &flow_dir, &slug, kind)),
         };
@@ -453,6 +455,11 @@ pub fn drain(link: &mut Link, sessions: &mut Sessions, terminals: &mut Terminals
                 sessions.replace(&old, &new);
                 link.save(sessions);
                 link.fetch(new);
+            }
+            Msg::Retried { session, error } => {
+                if link.retried(sessions, flows, &session, error) {
+                    link.save(sessions);
+                }
             }
             Msg::Refused { session, form, message } => {
                 sleipnir_shell::log::warn(format_args!("opencode refused form {form}: {message}"));

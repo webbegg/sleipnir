@@ -380,6 +380,36 @@ fn devflow_review_live_close_round_right_after_a_retry_is_refused_until_the_retr
 }
 
 #[test]
+fn devflow_review_live_a_fix_whose_retry_fails_on_the_server_waits_again_with_its_reason_and_the_error() {
+    let (tmp, api) = (Tmp::new(), FakeApi::new(&[]).with_sessions());
+    let (_dir, mut rig) = reviewed(&tmp, &api);
+    rig.comment(1, "Say two as well.");
+    rig.act(Action::SendToFix(rig.key.clone()), "the fix to start");
+    let fix = rig.of(Role::Fix);
+    rig.run(&fix.id, "succeeded", json!({}));
+    rig.until("the fix waits", |r| r.state("fix") == TicketState::Waiting);
+    rig.settle("the hand-off");
+    let reason = rig.flow().tickets.iter().find(|t| t.id == "fix").unwrap().reason.clone();
+    assert!(reason.is_some());
+    api.set(&format!("GET /api/session/{}", fix.id), 200, json!({ "data": { "id": fix.id } }));
+    api.set("GET /api/session/active", 200, json!({ "data": {} }));
+    api.set(&format!("POST /api/session/{}/prompt", fix.id), 500, json!("overloaded"));
+    rig.flows.actions.push(Action::RetryTicket(rig.key.clone(), "fix".into()));
+    rig.drain();
+    assert_eq!(rig.state("fix"), TicketState::Running, "running from the Retry");
+    // The server refuses the retry's prompt: the round waits again, as before, and says why.
+    rig.until("the failed retry", |r| r.state("fix") == TicketState::Waiting);
+    rig.settle("the failed retry");
+    assert_eq!(rig.flow().tickets.iter().find(|t| t.id == "fix").unwrap().reason, reason);
+    assert!(rig.flows.boards[&rig.key].error.is_some(), "the error is shown: {:?}", rig.flows.boards[&rig.key]);
+    let saved = saved::load(&rig.data.0).unwrap();
+    assert_eq!(saved.flows[0].tickets.iter().find(|t| t.id == "fix").map(|t| t.state), Some(TicketState::Waiting), "flows.json saved");
+    rig.act(Action::CloseFix(rig.key.clone(), "fix".into()), "the close");
+    assert_eq!(rig.state("fix"), TicketState::Done, "the round closes");
+    rig.link.close();
+}
+
+#[test]
 fn devflow_review_live_run_retro_exports_the_sessions_and_its_idle_ends_the_flow() {
     let (tmp, api) = (Tmp::new(), FakeApi::new(&[]).with_sessions());
     let (dir, mut rig) = reviewed(&tmp, &api);

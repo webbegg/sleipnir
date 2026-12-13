@@ -309,3 +309,26 @@ fn devflow_terminals_a_pty_made_while_the_app_closes_is_removed_by_its_own_worke
     );
     assert!(registry.open().is_empty());
 }
+
+#[test]
+fn devflow_terminals_close_removes_the_ptys_at_once_within_one_timeout() {
+    // A server that takes each connection and never answers: every removal waits its whole
+    // timeout. One after another, four would take four of them.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let held = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let keep = held.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            keep.lock().unwrap().push(stream);
+        }
+    });
+    let client = sleipnir_devflow::client::Client::new(&url, "pw");
+    let open: Vec<Pty> = (1..=4).map(|i| Pty { dir: format!("/work/t0{i}").into(), id: format!("pty_{i}") }).collect();
+    let started = Instant::now();
+    sleipnir_devflow::live_terminals::remove_all(&client, open);
+    let took = started.elapsed();
+    let timeout = sleipnir_devflow::client::pty::REMOVE_TIMEOUT;
+    assert!(took < timeout * 2, "took {took:?}: the removals ran one after another");
+    assert_eq!(held.lock().unwrap().len(), 4, "each PTY was asked to go");
+}

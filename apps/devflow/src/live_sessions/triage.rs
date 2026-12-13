@@ -233,7 +233,10 @@ impl Link {
                     flows.form.failed(Field::Form, why);
                 }
             }
+            // One Resume worker per flow at a time: a second would start a second planning session.
+            Action::Resume(key) if flows.resume_running.contains(&key) => {}
             Action::Resume(key) => {
+                flows.resume_running.insert(key.clone());
                 let plan = plan.clone();
                 let worker_key = key.clone();
                 let started = self.try_call("devflow-resume-flow", move |client, out| {
@@ -244,6 +247,7 @@ impl Link {
                 });
                 if let Err(why) = started {
                     flows.resuming.remove(&key);
+                    flows.resume_running.remove(&key);
                     flows.error = Some(why);
                 }
             }
