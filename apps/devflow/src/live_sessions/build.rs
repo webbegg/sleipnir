@@ -19,10 +19,10 @@ use super::{Link, Msg as Live, now_ms};
 use crate::client::Client;
 use crate::config::{self, Role, Settings};
 use crate::flow::board::{self, Facts, Gate, Handoff, Item, MergeOutcome, Verdict};
-use crate::flow::build_files;
 use crate::flow::new::flow_dir;
 use crate::flow::tickets::Tickets;
 use crate::flow::worktrees::Repo;
+use crate::flow::{build_files, store};
 use crate::flows::build::{self, Act, Cycle, How, Idle, IdleOutcome, Msg, TicketHandoff, take_cycle};
 use crate::flows::{Flows, Key, flow_of, flow_of_mut};
 use crate::session::Sessions;
@@ -60,7 +60,8 @@ fn names<'a>(env: &'a Env, dir: &'a Path, key: &'a Key, integration: &'a str) ->
     Build { skills_dir: &env.skills_dir, agents_dir: &env.agents_dir, flow_dir: dir, slug: &key.1, integration }
 }
 
-/// A cycle (see [`crate::flows::build`]): Start build's git and `FLOW.md` if asked, the ticket
+/// A cycle (see [`crate::flows::build`]): Start build's git and `FLOW.md` if asked (and
+/// [`board::can_start_build`] allows it on the files now), the ticket
 /// hand-offs' git, "Resolve with agent", then the facts the plan needs (the base branch's sha now,
 /// whether the integration worktree is clean, the tickets). It ends with `Gathered`, or with
 /// `Finished` after an error, which leaves everything as it was: Start build's sha is recorded
@@ -78,6 +79,14 @@ pub fn cycle(client: &Client, env: &Env, cycle: Cycle, send: &dyn Fn(Msg)) {
     let dir = flow_dir(&key.0, &key.1);
     let tickets = Tickets::read(&dir.join("issues"));
     if start_build {
+        // The button's gate, again on what the disk holds now: a refusal starts nothing.
+        let doc = match store::read(&dir.join("FLOW.md")) {
+            Ok(read) => read.doc,
+            Err(e) => return finish(e.to_string()),
+        };
+        if let Err(refusal) = board::can_start_build(&doc, &tickets) {
+            return finish(refusal.to_string());
+        }
         let started = match repo.start_build(&base_branch) {
             Ok(started) => started,
             Err(e) => return finish(e.to_string()),
@@ -362,7 +371,17 @@ impl Link {
                 board.plan_wanted = true;
                 match flow_of(&sessions.saved, &key).and_then(|f| board::retry_session(f, &ticket)) {
                     Some(session) => match board::may_retry(&sessions.saved.flows, at, &session.id) {
-                        Ok(()) => sessions.actions.push(SessionAction::Retry { session: session.id.clone() }),
+                        Ok(()) => {
+                            sessions.actions.push(SessionAction::Retry { session: session.id.clone() });
+                            // A fix round runs again from now, as when its session is started: so
+                            // "Close round" is refused until the retried agent goes Idle again.
+                            if matches!(Item::parse(&ticket), Some(Item::Fix(_)))
+                                && let Some(flow) = flow_of_mut(&mut sessions.saved, &key)
+                            {
+                                board::apply(flow, &ticket, Verdict { state: TicketState::Running, reason: None });
+                                saved = true;
+                            }
+                        }
                         Err(why) => board.error = Some(why),
                     },
                     // It failed before it had a session (its worktree or session could not be

@@ -125,6 +125,52 @@ fn devflow_review_start_fix_opens_one_round_at_a_time() {
 }
 
 #[test]
+fn devflow_review_close_fix_closes_only_a_fix_waiting_on_no_commits_with_no_session_at_work() {
+    let waiting = |id: &str, reason: Option<&str>| TicketRecord { id: id.into(), state: Waiting, reason: reason.map(Into::into) };
+    let no_commits = |id: &str| waiting(id, Some("no commits"));
+    let session = |ticket: &str, state: &str| SessionRecord {
+        id: format!("s-{state}"),
+        role: Role::Fix,
+        dir: "/wt".into(),
+        ticket: Some(ticket.into()),
+        state: state.into(),
+    };
+    let cases = vec![
+        ("waiting on no commits", vec![record("t01", Done), no_commits("fix")], vec![session("fix", "idle")], "fix", true),
+        ("round two", vec![record("fix", Done), no_commits("fix-2")], vec![], "fix-2", true),
+        ("waiting for another reason", vec![waiting("fix", Some("uncommitted changes"))], vec![], "fix", false),
+        ("waiting with no reason", vec![waiting("fix", None)], vec![], "fix", false),
+        ("running", vec![record("fix", Running)], vec![], "fix", false),
+        ("failed", vec![record("fix", Failed)], vec![], "fix", false),
+        ("done", vec![record("fix", Done)], vec![], "fix", false),
+        ("a ticket", vec![no_commits("t01")], vec![], "t01", false),
+        ("no such fix", vec![record("t01", Done)], vec![], "fix", false),
+        ("its session works", vec![no_commits("fix")], vec![session("fix", "working")], "fix", false),
+        ("its session waits on the user", vec![no_commits("fix")], vec![session("fix", "waitingAnswer")], "fix", false),
+    ];
+    for (what, tickets, sessions, id, ok) in cases {
+        let mut f = FlowRecord { sessions, ..flow(tickets) };
+        let before = f.clone();
+        assert_eq!(review::may_close_fix(&f, id).is_ok(), ok, "{what}");
+        let closed = review::close_fix(&mut f, id);
+        assert_eq!(closed.is_ok(), ok, "{what}: {closed:?}");
+        if ok {
+            assert_eq!(state_of(&f, id), Some(Done), "{what}");
+            assert!(!f.merge_queue.iter().any(|q| q == id), "{what}: never queued to merge");
+            assert!(review::retro_enabled(&f), "{what}: Run retro's fix gate opens");
+        } else {
+            assert_eq!(f, before, "{what}: a refusal changes nothing");
+            assert!(!closed.unwrap_err().is_empty(), "{what}: a refusal says why");
+        }
+    }
+    // Closed, the round lets the next one start.
+    let mut flows = vec![FlowRecord { fix_round: 1, ..flow(vec![record("t01", Done), no_commits("fix")]) }];
+    assert!(review::start_fix(&mut flows, 0).is_err(), "the round is open");
+    review::close_fix(&mut flows[0], "fix").unwrap();
+    assert_eq!(review::start_fix(&mut flows, 0), Ok(Item::Fix(2)));
+}
+
+#[test]
 fn devflow_review_start_fix_is_refused_when_the_cap_is_full_or_the_base_moved() {
     let busy = FlowRecord { slug: "other".into(), ..flow((1..=4).map(|n| record(&board::ticket_id(n), Running)).collect()) };
     let mut flows = vec![flow(vec![]), busy];

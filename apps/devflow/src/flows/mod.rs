@@ -125,6 +125,8 @@ pub enum Action {
     Resolve(Key, String),
     /// Retry on a failed or waiting ticket (D26): the session whose failure set its state.
     RetryTicket(Key, String),
+    /// "Close round" on a fix waiting on no commits (S11): done, with nothing merged.
+    CloseFix(Key, String),
     /// "Send to fix session" (S11): the review screen's comments go to the next round's fix.
     SendToFix(Key),
     /// "Run retro" (S11): export the sessions, then the retro session.

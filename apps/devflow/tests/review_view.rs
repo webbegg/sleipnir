@@ -136,6 +136,45 @@ fn devflow_review_a_restored_flow_in_round_two_shows_fix_2_with_retry() {
 }
 
 #[test]
+fn devflow_review_close_round_shows_only_on_a_fix_waiting_on_no_commits_and_run_retro_comes_back_after_it() {
+    let mut rt = scene();
+    let set = |state: TicketState, reason: Option<&'static str>, run: &'static str| {
+        move |st: &mut sleipnir_devflow::State| {
+            let flow = &mut st.sessions.saved.flows[0];
+            flow.fix_round = 1;
+            flow.tickets.retain(|t| t.id != "fix");
+            flow.tickets.push(TicketRecord { id: "fix".into(), state, reason: reason.map(Into::into) });
+            flow.sessions.retain(|s| s.id != "f1");
+            flow.sessions.push(session("f1", Role::Fix, Some("fix"), run));
+            st.flows.actions.clear();
+        }
+    };
+    for (what, state, reason, session) in [
+        ("waiting on uncommitted changes", TicketState::Waiting, Some("uncommitted changes"), "idle"),
+        ("failed", TicketState::Failed, Some("overloaded"), "failed"),
+        ("running", TicketState::Running, None, "working"),
+    ] {
+        change(&mut rt, set(state, reason, session));
+        assert!(!shown(&rt, "devflow-review-fix-close"), "{what}: {:?}", texts(&rt));
+    }
+    change(&mut rt, set(TicketState::Waiting, Some("no commits"), "idle"));
+    assert!(shown(&rt, "devflow-review-fix-close") && shown(&rt, "devflow-review-fix-retry"), "{:?}", texts(&rt));
+    assert!(has_text(&rt, "Close round"), "{:?}", texts(&rt));
+    click(&mut rt, "devflow-review-fix-close");
+    click(&mut rt, "devflow-review-retro");
+    assert_eq!(st(&rt).flows.actions, [Action::CloseFix(scenes::key(), "fix".into())], "Run retro is off while the round is open");
+    // Closed (what the live side does), the round leaves the screen and Run retro is on.
+    change(&mut rt, |st| {
+        st.flows.actions.clear();
+        let flow = &mut st.sessions.saved.flows[0];
+        sleipnir_devflow::flow::review::close_fix(flow, "fix").unwrap();
+    });
+    assert!(!shown(&rt, "devflow-review-fix") && !shown(&rt, "devflow-review-fix-close"), "{:?}", texts(&rt));
+    click(&mut rt, "devflow-review-retro");
+    assert_eq!(st(&rt).flows.actions, [Action::RunRetro(scenes::key())]);
+}
+
+#[test]
 fn devflow_review_a_waiting_flow_after_build_retries_its_phase_and_base_moved_offers_use_new_base() {
     let mut rt = scene();
     change(&mut rt, |st| st.sessions.saved.flows[0].waiting = Some("overloaded".into()));

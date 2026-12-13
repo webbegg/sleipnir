@@ -314,6 +314,72 @@ fn devflow_review_live_the_fix_loop_writes_the_comments_and_a_merged_fix_reloads
 }
 
 #[test]
+fn devflow_review_live_close_round_on_a_fix_with_no_commits_merges_nothing_and_lets_retro_run() {
+    let (tmp, api) = (Tmp::new(), FakeApi::new(&[]).with_sessions());
+    let (_dir, mut rig) = reviewed(&tmp, &api);
+    rig.comment(1, "Say two as well.");
+    rig.act(Action::SendToFix(rig.key.clone()), "the fix to start");
+    let fix = rig.of(Role::Fix);
+    // Closing a running round is refused, with why.
+    rig.act(Action::CloseFix(rig.key.clone(), "fix".into()), "the refused close");
+    assert_eq!(rig.state("fix"), TicketState::Running);
+    assert!(rig.flows.reviews[&rig.key].error.is_some(), "the refusal says why");
+    // The fix finds nothing to change: Idle with no commits, the round waits.
+    rig.run(&fix.id, "succeeded", json!({}));
+    rig.until("the fix waits", |r| r.state("fix") == TicketState::Waiting);
+    rig.settle("the hand-off");
+    let integration = rig.repo().integration_dir();
+    let head = git(&integration, &["rev-parse", "HEAD"]);
+    assert!(review::may_run_retro(rig.flow(), rig.flows.reviews.get(&rig.key)).is_err(), "the open round holds Run retro");
+    rig.act(Action::CloseFix(rig.key.clone(), "fix".into()), "the close");
+    assert_eq!(rig.state("fix"), TicketState::Done);
+    assert!(rig.flows.reviews[&rig.key].error.is_none(), "{:?}", rig.flows.reviews[&rig.key].error);
+    assert!(rig.flow().merge_queue.is_empty());
+    assert_eq!(git(&integration, &["rev-parse", "HEAD"]), head, "nothing merged");
+    let saved = saved::load(&rig.data.0).unwrap();
+    assert_eq!(saved.flows[0].tickets.iter().find(|t| t.id == "fix").map(|t| t.state), Some(TicketState::Done), "flows.json saved");
+    assert_eq!(rig.flow().sessions.iter().filter(|s| s.role == Role::Fix).count(), 1, "no session starts");
+    assert_eq!(rig.files(), ["a.txt"], "the diff is still there");
+    assert!(review::may_run_retro(rig.flow(), rig.flows.reviews.get(&rig.key)).is_ok(), "Run retro is back on");
+    empty_pages(&api, &rig);
+    rig.act(Action::RunRetro(rig.key.clone()), "retro to start");
+    assert_eq!(rig.flow().phase, Phase::Retro);
+    assert!(rig.newest(Role::Retro).is_some());
+    rig.link.close();
+}
+
+#[test]
+fn devflow_review_live_close_round_right_after_a_retry_is_refused_until_the_retried_fix_goes_idle() {
+    let (tmp, api) = (Tmp::new(), FakeApi::new(&[]).with_sessions());
+    let (_dir, mut rig) = reviewed(&tmp, &api);
+    rig.comment(1, "Say two as well.");
+    rig.act(Action::SendToFix(rig.key.clone()), "the fix to start");
+    let fix = rig.of(Role::Fix);
+    rig.run(&fix.id, "succeeded", json!({}));
+    rig.until("the fix waits", |r| r.state("fix") == TicketState::Waiting);
+    rig.settle("the hand-off");
+    api.set(&format!("GET /api/session/{}", fix.id), 200, json!({ "data": { "id": fix.id } }));
+    api.set("GET /api/session/active", 200, json!({ "data": {} }));
+    // Retry, then Close round in the same frame: the retried agent is about to run.
+    rig.flows.actions.push(Action::RetryTicket(rig.key.clone(), "fix".into()));
+    rig.act(Action::CloseFix(rig.key.clone(), "fix".into()), "the retry and the close");
+    assert_eq!(rig.state("fix"), TicketState::Running, "{:#?}", rig.flow());
+    assert!(rig.flows.reviews[&rig.key].error.is_some(), "the refusal says why");
+    let prompt = format!("POST /api/session/{}/prompt", fix.id);
+    rig.until("the retry's prompt", |_| api.routes().iter().filter(|r| **r == prompt).count() == 2);
+    // The retried fix again finds nothing: it waits on no commits, and now closes.
+    rig.run(&fix.id, "succeeded", json!({}));
+    rig.until("the fix waits again", |r| r.state("fix") == TicketState::Waiting);
+    rig.settle("the second hand-off");
+    // A close clears only its own refusal, never another message of the review screen.
+    rig.flows.reviews.get_mut(&rig.key).unwrap().error = Some("something else".into());
+    rig.act(Action::CloseFix(rig.key.clone(), "fix".into()), "the close");
+    assert_eq!(rig.state("fix"), TicketState::Done);
+    assert_eq!(rig.flows.reviews[&rig.key].error.as_deref(), Some("something else"));
+    rig.link.close();
+}
+
+#[test]
 fn devflow_review_live_run_retro_exports_the_sessions_and_its_idle_ends_the_flow() {
     let (tmp, api) = (Tmp::new(), FakeApi::new(&[]).with_sessions());
     let (dir, mut rig) = reviewed(&tmp, &api);

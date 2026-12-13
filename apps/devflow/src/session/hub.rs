@@ -14,7 +14,7 @@ use sleipnir_chat::dock::question::Answers;
 use sleipnir_chat::timeline::Follow;
 
 use super::control::{Resumes, apply_snapshots, back_to_running};
-use super::form::{Answered, Form, Round};
+use super::form::{Answered, Form, Invalid, Round};
 use super::run_state::{RunState, Snapshot, Tracker, session_of};
 use super::saved::{self, Saved};
 use super::steps::Steps;
@@ -291,6 +291,56 @@ impl Sessions {
     pub fn shown_mut(&mut self) -> Option<&mut SessionUi> {
         let id = self.open.clone()?;
         self.list.get_mut(&id)
+    }
+
+    /// The dock's answer to the shown session's first permission request: `reply` is queued and
+    /// the request claimed until the server says it was replied. Whether a reply was queued.
+    pub fn reply_first(&mut self, reply: PermissionReply) -> bool {
+        let Some(ui) = self.shown_mut() else { return false };
+        if ui.claimed {
+            return false;
+        }
+        let Some(request) = ui.requests.first().cloned() else { return false };
+        ui.claimed = true;
+        self.actions.push(Action::Reply { request, reply });
+        true
+    }
+
+    /// The dock's Submit on the shown session's open form (S8): a number that fails its check
+    /// keeps the dock on its question with the reason as the hint; else the reply is queued, and
+    /// the dock waits for the server's word. Whether a reply was queued.
+    pub fn submit_form(&mut self) -> bool {
+        let Some(ui) = self.shown_mut() else { return false };
+        let Some(round) = ui.forms.first_mut() else { return false };
+        if round.sent {
+            return false;
+        }
+        match round.reply() {
+            Ok(answer) => {
+                round.sent = true;
+                let (session, form) = (round.session.clone(), round.id.clone());
+                self.actions.push(Action::Answer { session, form, answer });
+                true
+            }
+            Err(Invalid { index, reason }) => {
+                round.open_on(index, &reason);
+                false
+            }
+        }
+    }
+
+    /// Dismiss on the shown session's open form, from the dock or the card (S8). Whether a
+    /// dismissal was queued.
+    pub fn dismiss_form(&mut self) -> bool {
+        let Some(ui) = self.shown_mut() else { return false };
+        let Some(round) = ui.forms.first_mut() else { return false };
+        if round.sent {
+            return false;
+        }
+        round.sent = true;
+        let (session, form) = (round.session.clone(), round.id.clone());
+        self.actions.push(Action::Dismiss { session, form });
+        true
     }
 
     /// Takes what a resync read (S5, after a reconnect): every session's run state and open

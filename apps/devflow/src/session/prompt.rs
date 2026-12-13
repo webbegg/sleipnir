@@ -239,6 +239,7 @@ fn planning_rules(flow_dir: &Path) -> String {
         "Use {research} as evidence. In one unbroken context, as the skill requires, do the route, Grill, Spec and Tickets.\n\
          Rules:\n\
          - The tracker is local files, whatever docs/agents/issue-tracker.md says: the spec is {spec} and each ticket is {issues}. Phase 0 (Setup) is skipped.\n\
+         - Write every ticket in to-tickets' local template exactly: a `# NN: <title>` heading and the bold `**What to build:**`, `**Blocked by:**` and `**Status:** ready-for-agent` lines, each starting its own line; devflow reads them to order the build.\n\
          - Every question to the user goes through the question tool, one round per form (grill rounds, route approval, ticket quiz).\n\
          - Never ask the user to run /new or /compact.\n\
          - {GIT_RULE}\n\
