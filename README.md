@@ -181,13 +181,13 @@ load without asking for approval, and reload whenever you save. See
 | [`sleipnir-i18n`](crates/sleipnir-i18n) | UI strings with compile-time checked keys |
 | [`sleipnir-window-list`](crates/sleipnir-window-list) | The OS's list of every app's windows (macOS) |
 
-| App | What it is |
-| --- | --- |
-| [`apps/gallery`](apps/gallery) | Every foundation, component and block, live, in light and dark |
-| [`apps/starter`](apps/starter) | The template for a windowed app |
-| [`apps/menubar`](apps/menubar) | The template for a menu-bar app |
-| [`apps/desktop`](apps/desktop) | Sleipnir's reference app, with example plugins |
-| [`apps/devflow`](apps/devflow) | *In progress.* A dev-session orchestrator: role sessions of coding agents on an [opencode](https://opencode.ai) server, with chat, terminals and the flow's files |
+| | App | What it is |
+| --- | --- | --- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="apps/gallery/tests/golden/chat-conversation-dark.png"><img alt="Gallery" src="apps/gallery/tests/golden/chat-conversation-light.png" width="160"></picture> | [`apps/gallery`](apps/gallery/README.md) | Every foundation, component and block, live, in light and dark |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="apps/starter/tests/golden/home-dark.png"><img alt="Starter" src="apps/starter/tests/golden/home-light.png" width="160"></picture> | [`apps/starter`](apps/starter/README.md) | The template for a windowed app |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="apps/menubar/tests/golden/page-dark.png"><img alt="Menubar" src="apps/menubar/tests/golden/page-light.png" width="160"></picture> | [`apps/menubar`](apps/menubar/README.md) | The template for a menu-bar app |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="apps/desktop/tests/golden/palette-dark.png"><img alt="Desktop" src="apps/desktop/tests/golden/palette-light.png" width="160"></picture> | [`apps/desktop`](apps/desktop/README.md) | Sleipnir's reference app, with example plugins |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="apps/devflow/tests/golden/flow-board-dark.png"><img alt="Devflow" src="apps/devflow/tests/golden/flow-board-light.png" width="160"></picture> | [`apps/devflow`](apps/devflow/README.md) | *In progress.* A dev-session orchestrator: role sessions of coding agents on an [opencode](https://opencode.ai) server, with chat, terminals and the flow's files |
 
 ## Testing
 
