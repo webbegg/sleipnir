@@ -33,7 +33,7 @@ use sleipnir_ui::foundations::{SPACE, TextRole, Theme};
 use sleipnir_ui::icons;
 use sleipnir_ui::palette::Pal;
 
-use super::form::{Invalid, Round};
+use super::form::Round;
 use super::hub::{Action, Request, SessionUi, Sessions};
 use super::run_state::{Ended, RunState, Wait};
 use super::transcript::{Entry, ToolStatus, Turn};
@@ -360,14 +360,7 @@ fn activity(t: Theme, key: &str, turn: &Turn, i: usize, open: bool, running: boo
 
 /// The dock's request answered with `reply`: claimed until the server says it was replied.
 fn answer(s: &mut App, reply: PermissionReply) {
-    let st = sessions(s);
-    let Some(ui) = st.shown_mut() else { return };
-    if ui.claimed {
-        return;
-    }
-    let Some(request) = ui.requests.first().cloned() else { return };
-    ui.claimed = true;
-    st.actions.push(Action::Reply { request, reply });
+    sessions(s).reply_first(reply);
 }
 
 fn permission(t: Theme, request: &Request, claimed: bool) -> El {
@@ -397,31 +390,12 @@ fn round_answers(s: &mut App) -> &mut Answers {
 /// The dock's Submit (S8): a number that fails its check keeps the dock on its question with the
 /// reason as the hint; else the reply goes out, and the dock waits for the server's word.
 fn submit(s: &mut App, _: &mut Tx) {
-    let st = sessions(s);
-    let Some(round) = st.shown_mut().and_then(|ui| ui.forms.first_mut()) else { return };
-    if round.sent {
-        return;
-    }
-    match round.reply() {
-        Ok(answer) => {
-            round.sent = true;
-            let (session, form) = (round.session.clone(), round.id.clone());
-            st.actions.push(Action::Answer { session, form, answer });
-        }
-        Err(Invalid { index, reason }) => round.open_on(index, &reason),
-    }
+    sessions(s).submit_form();
 }
 
 /// Dismiss, on the dock or the card (S8).
 fn dismiss(s: &mut App, _: &mut Tx) {
-    let st = sessions(s);
-    let Some(round) = st.shown_mut().and_then(|ui| ui.forms.first_mut()) else { return };
-    if round.sent {
-        return;
-    }
-    round.sent = true;
-    let (session, form) = (round.session.clone(), round.id.clone());
-    st.actions.push(Action::Dismiss { session, form });
+    sessions(s).dismiss_form();
 }
 
 /// The open form: in the dock, or a card when the dock cannot show it.

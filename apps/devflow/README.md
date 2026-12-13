@@ -85,6 +85,12 @@ Unit tests sit beside the code; `tests/` drives the app headless, mostly against
 events in `tests/fixtures/` and fake `opencode` scripts. `tests/record.rs` re-records those
 fixtures against a real server, makes live model calls and is `#[ignore]`d, so run it by hand.
 
+`tests/e2e_live.rs` (test `devflow_e2e_live_whole_flow`, also `#[ignore]`d) drives one whole flow
+unattended on a real server, from a new flow through the retro, on a throwaway crate, with a
+scripted user answering permissions and forms, and writes a timeline and `REPORT.md` to an `out/`
+folder it never deletes: `cargo test -p sleipnir-devflow --test e2e_live -- --ignored --nocapture`.
+`DEVFLOW_E2E_STOP_AFTER=<phase>` ends it early; its module doc lists every knob.
+
 `tests/goldens.rs` draws the start and every scene, dark and light, for the main window and the
 settings window, into `tests/golden/` (test `goldens_devflow`), and `tests/snap.rs` checks that
 `--snap` leaves the data folder empty. How goldens work, and how to update them, is in the

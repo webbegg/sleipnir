@@ -124,6 +124,13 @@ impl Live {
     pub fn stderr_tail(&self) -> String {
         self.tail.text()
     }
+
+    /// A client of the current server (its port and this run's password), while one runs: what
+    /// a driver outside the app (the live end-to-end test) exports and reads sessions with.
+    pub fn client(&self) -> Option<Client> {
+        let port = self.port.filter(|_| self.child.is_some() && !self.password.is_empty())?;
+        Some(Client::new(&format!("http://{}:{port}", serve::HOST), &self.password))
+    }
 }
 
 /// The start function: called once, by the first INGEST tick that passes the gate. Loads the
