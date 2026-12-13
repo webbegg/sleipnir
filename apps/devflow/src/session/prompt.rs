@@ -99,14 +99,18 @@ pub fn implementer_prompt(b: &Build, ticket_file: &Path, branch: &str, docs: &[P
 }
 
 /// The line naming, by absolute path in the project, the planning docs (`GLOSSARY.md`,
-/// `CONTEXT.md`, ADRs) a session's worktree does not have, since they are untracked or modified
-/// in the project's own checkout. Empty when there are none.
+/// `CONTEXT.md`, ADRs) a session's worktree does not have or has otherwise
+/// ([`crate::flow::worktrees::planning_docs`]), to be read only: not edited, nor copied into the
+/// worktree and committed (a later merge conflict). Empty when there are none.
 pub fn planning_docs(docs: &[PathBuf]) -> String {
     if docs.is_empty() {
         return String::new();
     }
     let list: Vec<String> = docs.iter().map(|d| d.display().to_string()).collect();
-    format!("Planning wrote docs your worktree does not have; read them in the project: {}.\n", list.join(", "))
+    format!(
+        "Planning wrote docs your worktree does not have; read them in the project: {}. Read them only: do not edit, copy or commit them.\n",
+        list.join(", ")
+    )
 }
 
 /// The merger's prompt (S10), for a conflict in `branch`'s merge: the generic role prompt with

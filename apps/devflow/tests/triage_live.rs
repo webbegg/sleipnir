@@ -296,6 +296,24 @@ fn devflow_triage_live_resume_goes_by_the_flow_md() {
 }
 
 #[test]
+fn devflow_triage_live_a_resume_that_panics_fails_with_a_reason() {
+    let tmp = Tmp::new();
+    let dir = project(&tmp);
+    let key = (dir.clone(), "nope".to_owned());
+    let api = server();
+    // The first message panics, inside the worker's work: what is sent after it is kept.
+    let first = std::sync::atomic::AtomicBool::new(true);
+    let sent = collect(&api, |send| {
+        let panicky = |m: Msg| {
+            assert!(!first.swap(false, Ordering::SeqCst), "send panics once");
+            send(m);
+        };
+        resume(&api.client, &plan(), key.clone(), &panicky);
+    });
+    assert!(matches!(&sent[..], [(Msg::ResumeFailed(failed, why), _)] if *failed == key && why.contains("nope")), "{sent:?}");
+}
+
+#[test]
 fn devflow_triage_live_two_resumes_of_one_flow_in_one_frame_start_one_planning_session() {
     let tmp = Tmp::new();
     let dir = project(&tmp);

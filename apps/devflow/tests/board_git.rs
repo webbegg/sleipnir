@@ -621,24 +621,45 @@ fn devflow_board_a_worktree_not_on_its_own_branch_is_never_merged_into_nor_hande
 #[test]
 fn devflow_board_planning_docs_are_the_untracked_or_modified_ones_in_the_project() {
     let fx = fixture("main");
-    assert!(worktrees::planning_docs(&fx.project).is_empty(), "none written");
     // A committed CONTEXT.md is in every worktree: named only once it is changed.
-    std::fs::write(fx.project.join("CONTEXT.md"), "ctx\n").unwrap();
-    git(&fx.project, &["add", "CONTEXT.md"]);
-    git(&fx.project, &["commit", "-q", "-m", "ctx"]);
+    fx.commit(&fx.project, "CONTEXT.md", "ctx\n");
+    let integration = fx.repo().start_build("main").unwrap().integration.branch;
+    let planning_docs = |project: &Path| worktrees::planning_docs(project, &integration);
+    assert!(planning_docs(&fx.project).is_empty(), "none written");
     std::fs::create_dir_all(fx.project.join("docs/adr")).unwrap();
     std::fs::write(fx.project.join("docs/adr/0001-csv.md"), "adr\n").unwrap();
     std::fs::write(fx.project.join("GLOSSARY.md"), "words\n").unwrap();
     std::fs::write(fx.project.join("NOTES.md"), "not a planning doc\n").unwrap();
-    assert_eq!(worktrees::planning_docs(&fx.project), vec![fx.project.join("GLOSSARY.md"), fx.project.join("docs/adr/0001-csv.md")]);
+    assert_eq!(planning_docs(&fx.project), vec![fx.project.join("GLOSSARY.md"), fx.project.join("docs/adr/0001-csv.md")]);
     std::fs::write(fx.project.join("CONTEXT.md"), "ctx, changed\n").unwrap();
     assert_eq!(
-        worktrees::planning_docs(&fx.project),
+        planning_docs(&fx.project),
         vec![fx.project.join("CONTEXT.md"), fx.project.join("GLOSSARY.md"), fx.project.join("docs/adr/0001-csv.md")]
     );
     // A deleted one is in no folder to read.
     std::fs::remove_file(fx.project.join("CONTEXT.md")).unwrap();
-    assert_eq!(worktrees::planning_docs(&fx.project), vec![fx.project.join("GLOSSARY.md"), fx.project.join("docs/adr/0001-csv.md")]);
+    assert_eq!(planning_docs(&fx.project), vec![fx.project.join("GLOSSARY.md"), fx.project.join("docs/adr/0001-csv.md")]);
     let plain = Tmp::new();
-    assert!(worktrees::planning_docs(&plain.0).is_empty(), "not a repo");
+    assert!(planning_docs(&plain.0).is_empty(), "not a repo");
+}
+
+#[test]
+fn devflow_board_planning_docs_are_those_the_integration_branch_lacks_staged_or_committed_elsewhere() {
+    let fx = fixture("main");
+    fx.commit(&fx.project, "CONTEXT.md", "ctx\n");
+    let integration = fx.repo().start_build("main").unwrap().integration.branch;
+    let docs = || worktrees::planning_docs(&fx.project, &integration);
+    assert!(docs().is_empty(), "CONTEXT.md is the same on the branch the worktrees are made from");
+    // Staged, not committed: neither untracked nor modified in the user's checkout.
+    std::fs::write(fx.project.join("GLOSSARY.md"), "words\n").unwrap();
+    git(&fx.project, &["add", "GLOSSARY.md"]);
+    assert_eq!(docs(), vec![fx.project.join("GLOSSARY.md")], "a staged doc");
+    // Committed on the branch the user has checked out, which is not the base.
+    git(&fx.project, &["checkout", "-q", "-b", "planning"]);
+    git(&fx.project, &["commit", "-q", "-m", "glossary"]);
+    std::fs::create_dir_all(fx.project.join("docs/adr")).unwrap();
+    fx.commit(&fx.project, "docs/adr/ x.md", "adr\n");
+    std::fs::write(fx.project.join("docs/adr/x .md"), "adr\n").unwrap();
+    let want = ["GLOSSARY.md", "docs/adr/ x.md", "docs/adr/x .md"].map(|p| fx.project.join(p));
+    assert_eq!(docs(), want, "committed off base, and names with spaces at either end");
 }

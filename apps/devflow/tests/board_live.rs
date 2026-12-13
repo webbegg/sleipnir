@@ -113,6 +113,10 @@ struct Rig {
 /// for a hang, not a budget for the work (a slow machine only makes the workers send later).
 const STALL: Duration = Duration::from_secs(120);
 
+/// How long [`Rig::until`] waits in all, however often the workers send: a backstop for a worker
+/// that never stops sending (a kick loop), under plain `cargo test` too.
+const LIMIT: Duration = Duration::from_secs(600);
+
 impl Rig {
     /// Devflow restarted with `project`'s flow in Build, connected to `api`.
     fn new(api: &FakeApi, project: &Path) -> Rig {
@@ -144,10 +148,10 @@ impl Rig {
     }
 
     /// Drains until `done`, woken by what the workers send rather than by the clock: it fails only
-    /// when no worker has sent anything for [`STALL`], however long the work takes in all. (It also
-    /// drains every 50 ms, for a condition on the fake server's requests, which wake nothing.)
+    /// when no worker has sent anything for [`STALL`], or after [`LIMIT`] in all. (It also drains
+    /// every 50 ms, for a condition on the fake server's requests, which wake nothing.)
     fn until(&mut self, what: &str, done: impl Fn(&Rig) -> bool) {
-        let mut heard = Instant::now();
+        let (mut heard, began) = (Instant::now(), Instant::now());
         loop {
             self.drain();
             if done(self) {
@@ -158,7 +162,8 @@ impl Rig {
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => panic!("the link is gone, waiting for {what}"),
             }
-            assert!(heard.elapsed() < STALL, "stalled waiting for {what}: {:#?} {:?}", self.flow(), self.flows.boards.get(&self.key));
+            let stalled = heard.elapsed() >= STALL || began.elapsed() >= LIMIT;
+            assert!(!stalled, "stalled waiting for {what}: {:#?} {:?}", self.flow(), self.flows.boards.get(&self.key));
         }
     }
 

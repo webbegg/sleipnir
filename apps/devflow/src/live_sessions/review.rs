@@ -110,7 +110,7 @@ pub(super) fn retry_prompt(flow: &FlowRecord, record: &SessionRecord, skills: &P
             Role::Retro => prompt::retro_prompt(&skills, &dir, &flow.slug, &exported(&dir), &unexported(&flow, &dir), &comment_files(&flow, &dir)),
             _ => {
                 let item = decide::fix_item(fix_round);
-                let docs = worktrees::planning_docs(&flow.project);
+                let docs = worktrees::planning_docs(&flow.project, &integration);
                 prompt::fix_prompt(&b, &dir.join(decide::comments_file(fix_round)), &branch_of(&flow.slug, &item.id()), &docs)
             }
         }
@@ -217,7 +217,7 @@ fn fix(client: &Client, env: &Env, flow: &FlowRecord, item: Item, comments: Opti
         SessionRecord { id: session.clone(), role: Role::Fix, dir: worktree.dir.clone(), ticket: Some(id.clone()), state: "idle".to_owned() };
     out(Live::Build(BuildMsg::Session { key: key.clone(), record }));
     let integration = integration_of(flow);
-    let docs = worktrees::planning_docs(&flow.project);
+    let docs = worktrees::planning_docs(&flow.project, &integration);
     let text = prompt::fix_prompt(&names(&env.skills_dir, &env.agents_dir, &dir, flow, &integration), &path, &worktree.branch, &docs);
     if let Err(e) = client.prompt(&session, &env.model(Role::Fix), &text) {
         out(Live::Review(Msg::Unprompted { key: key.clone(), session: session.clone() }));

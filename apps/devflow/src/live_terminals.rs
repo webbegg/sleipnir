@@ -63,10 +63,17 @@ pub fn remove_all(client: &Client, open: Vec<Pty>) {
     });
 }
 
-/// Removes `pty`; a failure is logged.
+/// Removes `pty`; a failure is logged, and so is a panic, caught: [`remove_all`]'s scope would
+/// raise it again in `Link::close`, at shutdown.
 fn remove(client: &Client, pty: &Pty) {
-    if let Err(e) = client.pty_remove(&pty.dir, &pty.id) {
-        sleipnir_shell::log::warn(format_args!("couldn't remove terminal {}: {e}", pty.id));
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| client.pty_remove(&pty.dir, &pty.id))) {
+        Ok(Ok(_)) => {}
+        Ok(Err(e)) => sleipnir_shell::log::warn(format_args!("couldn't remove terminal {}: {e}", pty.id)),
+        Err(panic) => {
+            let thread = std::thread::current();
+            let why = sleipnir_shell::log::panic_message(thread.name(), None, panic.as_ref());
+            sleipnir_shell::log::warn(format_args!("couldn't remove terminal {}: {why}", pty.id));
+        }
     }
 }
 

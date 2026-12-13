@@ -236,7 +236,7 @@ fn start_implementer(client: &Client, env: &Env, repo: &Repo, key: &Key, dir: &P
     send(Msg::Session { key: key.clone(), record });
     let integration = repo.integration_branch();
     let ticket_file = dir.join("issues").join(file.unwrap_or_default());
-    let docs = worktrees::planning_docs(&key.0);
+    let docs = worktrees::planning_docs(&key.0, &integration);
     let text = prompt::implementer_prompt(&names(env, dir, key, &integration), &ticket_file, &worktree.branch, &docs);
     if let Err(e) = client.prompt(&session, &env.implementer_model, &text) {
         fail(Some(session), e.to_string());
@@ -377,13 +377,14 @@ impl Link {
                             sessions.actions.push(SessionAction::Retry { session: session.clone() });
                             // A fix round runs again from now, as when its session is started: so
                             // "Close round" is refused until the retried agent goes Idle again.
-                            // What it was is kept, to go back to if the Retry fails ([`Link::retried`]).
+                            // What it was is kept, to go back to if the Retry fails ([`Link::retried`]);
+                            // a second Retry in the same frame keeps the first's.
                             if matches!(Item::parse(&ticket), Some(Item::Fix(_)))
                                 && let Some(flow) = flow_of_mut(&mut sessions.saved, &key)
                                 && let Some(before) = flow.tickets.iter().find(|t| t.id == ticket)
                             {
                                 let before = Verdict { state: before.state, reason: before.reason.clone() };
-                                board.retried.insert(session, (ticket.clone(), before));
+                                board.retried.entry(session).or_insert((ticket.clone(), before));
                                 board::apply(flow, &ticket, Verdict { state: TicketState::Running, reason: None });
                                 saved = true;
                             }

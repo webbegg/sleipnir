@@ -309,8 +309,15 @@ impl Link {
         }
     }
 
+    /// A Retry of `session` that never started: as one that failed ([`Link::retried`]).
+    fn not_retried(&self, sessions: &mut Sessions, flows: &mut Flows, session: &str, why: String) {
+        if self.retried(sessions, flows, session, Some(why)) {
+            self.save(sessions);
+        }
+    }
+
     /// Carries out the view's actions.
-    fn actions(&self, sessions: &mut Sessions, terminals: &mut Terminals, settings: &Settings, skills_dir: &Path) {
+    fn actions(&self, sessions: &mut Sessions, terminals: &mut Terminals, flows: &mut Flows, settings: &Settings, skills_dir: &Path) {
         for action in std::mem::take(&mut sessions.actions) {
             match action {
                 Action::OpenTerminal { session } => self.open_terminal(sessions, terminals, Kind::Shell, &session),
@@ -341,12 +348,16 @@ impl Link {
                     });
                 }
                 Action::Retry { session } => {
-                    let Some(model) = model_of(sessions, settings, &session) else { continue };
-                    let Some((dir, role_prompt)) = retry_inputs(sessions, skills_dir, &session) else { continue };
+                    let inputs = model_of(sessions, settings, &session).zip(retry_inputs(sessions, skills_dir, &session));
+                    let Some((model, (dir, role_prompt))) = inputs else {
+                        self.not_retried(sessions, flows, &session, crate::t!("board.retry.unknown").to_owned());
+                        continue;
+                    };
                     sessions.resumes.prompted(&session);
                     // One whose first prompt was refused gets its role prompt, not "Continue".
                     let unprompted = sessions.saved.flows.iter().any(|f| f.unprompted.contains(&session));
-                    self.call("devflow-retry", move |client, out| {
+                    let id = session.clone();
+                    let started = self.try_call("devflow-retry", move |client, out| {
                         let old = session.clone();
                         let result = control::retry(client, &session, &model, &dir, &role_prompt(), unprompted, |new| {
                             out.send(Msg::Replaced { old, new: new.to_owned() });
@@ -354,6 +365,9 @@ impl Link {
                         out.send(Msg::Retried { session, error: result.err().map(|e| e.to_string()) });
                         Ok(())
                     });
+                    if let Err(why) = started {
+                        self.not_retried(sessions, flows, &id, why);
+                    }
                 }
             }
         }
@@ -395,7 +409,7 @@ pub fn retry_inputs(sessions: &Sessions, skills_dir: &Path, session: &str) -> Op
                 };
                 let tickets = crate::flow::tickets::Tickets::read(&flow_dir.join("issues"));
                 let file = tickets.get(n).map(|t| flow_dir.join("issues").join(&t.file)).unwrap_or_else(|| flow_dir.join("issues"));
-                prompt::implementer_prompt(&names, &file, &branch, &crate::flow::worktrees::planning_docs(&project))
+                prompt::implementer_prompt(&names, &file, &branch, &crate::flow::worktrees::planning_docs(&project, &integration))
             }),
             _ => Box::new(move || prompt::role_prompt_for(role, &skills, &flow_dir, &slug, kind)),
         };
@@ -507,7 +521,7 @@ pub fn drain(link: &mut Link, sessions: &mut Sessions, terminals: &mut Terminals
     link.watch(flows);
     if !sessions.actions.is_empty() {
         changed = true;
-        link.actions(sessions, terminals, settings, skills_dir);
+        link.actions(sessions, terminals, flows, settings, skills_dir);
     }
     if !terminals.removals.is_empty() {
         changed = true;

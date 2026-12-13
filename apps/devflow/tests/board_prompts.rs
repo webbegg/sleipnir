@@ -70,7 +70,7 @@ fn devflow_board_the_implementer_prompt_names_the_planning_docs_its_worktree_lac
     let ticket = Path::new("/work/app/.scratch/export-csv/issues/02-add-button.md");
     let docs = [PathBuf::from("/work/app/GLOSSARY.md"), PathBuf::from("/work/app/docs/adr/0001-csv.md")];
     let text = prompt::implementer_prompt(&build(), ticket, "devflow/export-csv/t02", &docs);
-    let want = "Planning wrote docs your worktree does not have; read them in the project: /work/app/GLOSSARY.md, /work/app/docs/adr/0001-csv.md.\n";
+    let want = "Planning wrote docs your worktree does not have; read them in the project: /work/app/GLOSSARY.md, /work/app/docs/adr/0001-csv.md. Read them only: do not edit, copy or commit them.\n";
     assert!(text.contains(want), "missing {want:?}:\n{text}");
 }
 

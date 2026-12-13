@@ -499,17 +499,23 @@ fn resolve(path: &Path) -> PathBuf {
 /// context file and ADRs.
 const PLANNING_DOCS: [&str; 3] = ["GLOSSARY.md", "CONTEXT.md", "docs/adr"];
 
-/// The planning docs in `project`'s own checkout that a worktree lacks: the untracked and the
-/// modified ones (not ignored, not deleted), as absolute paths, sorted. Empty when there are
-/// none, or when git cannot tell (the prompts then name none). Blocks on `git`: call it from a
-/// worker.
-pub fn planning_docs(project: &Path) -> Vec<PathBuf> {
-    let mut git =
-        Git { dir: project.to_owned(), args: Vec::new() }.a("ls-files").a("-z").a("--others").a("--modified").a("--exclude-standard").a("--");
-    for doc in PLANNING_DOCS {
-        git = git.a(doc);
+/// The planning docs in `project`'s own checkout that a worktree made from branch `from` (the
+/// integration branch: every ticket and fix worktree starts at its tip) lacks or has otherwise:
+/// the untracked ones (not ignored), and those that differ from `from` (staged, modified, or
+/// committed on the branch the user has checked out), not deleted, as absolute paths, sorted.
+/// Empty when there are none, or when git cannot tell (the prompts then name none); only the
+/// untracked ones when `from` cannot be read. Blocks on `git`: call it from a worker.
+pub fn planning_docs(project: &Path, from: &str) -> Vec<PathBuf> {
+    let git = |args: &[&str]| {
+        let git = args.iter().fold(Git { dir: project.to_owned(), args: Vec::new() }, |git, arg| git.a(arg));
+        PLANNING_DOCS.iter().fold(git.a("--"), |git, doc| git.a(doc))
+    };
+    // `-z` lists, as git wrote them: a name's spaces are kept. `--relative`: the diff's paths, like
+    // `ls-files`', are from `project` (a subfolder of its repo, maybe).
+    let Ok(mut out) = git(&["ls-files", "-z", "--others", "--exclude-standard"]).raw() else { return Vec::new() };
+    if let Ok(differ) = git(&["diff", "-z", "--name-only", "--relative", "--diff-filter=d", &format!("refs/heads/{from}")]).raw() {
+        out.push_str(&differ);
     }
-    let Ok(out) = git.ok() else { return Vec::new() };
     let mut docs: Vec<PathBuf> = out.split('\0').filter(|p| !p.is_empty()).map(|p| project.join(p)).filter(|p| p.is_file()).collect();
     docs.sort();
     docs.dedup();
