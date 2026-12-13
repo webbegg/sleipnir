@@ -21,6 +21,9 @@ const POLL: Duration = Duration::from_millis(10);
 /// How long the last output is waited for after the command ended: a background process the
 /// shell's rc file started may hold the pipe open, and must not hold the answer up.
 const TAIL: Duration = Duration::from_millis(250);
+/// How long the reader is given to end once nothing of the command is left: every write end of
+/// the pipe is closed then, so it ends as soon as it is scheduled; this only bounds a busy machine.
+const DRAIN: Duration = Duration::from_secs(5);
 
 /// A command that ran to its end.
 pub(super) struct Captured {
@@ -32,7 +35,8 @@ pub(super) struct Captured {
 
 /// Runs `cmd` with no stdin, its stderr dropped, in a group of its own, and returns its
 /// stdout once it ends. `None` if it can't start, can't be waited for, or is still running
-/// after `timeout` (its group is then killed, so nothing holds the output open).
+/// after `timeout` (its group is then killed, so nothing holds the output open), or if its
+/// output can't be read to the end.
 pub(super) fn capture(mut cmd: Command, timeout: Duration) -> Option<Captured> {
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).process_group(0);
     let mut child = cmd.spawn().ok()?;
@@ -79,17 +83,22 @@ pub(super) fn capture(mut cmd: Command, timeout: Duration) -> Option<Captured> {
     };
     // The command is done. Its output ends with it, unless something it started inherited the
     // pipe: then its group is ended, which closes the pipe and ends the reader.
-    if !wait_for_reader(&reader) {
+    // A reader that has not ended may also just not have been scheduled yet (a busy machine):
+    // its buffer may then be short or empty, which is not the output, so it is waited for, and
+    // still not ended means a failure rather than whatever it has read so far.
+    if !wait_for_reader(&reader, TAIL) {
         let _ = group::end(pgid);
-        wait_for_reader(&reader);
+        if !wait_for_reader(&reader, DRAIN) {
+            return None;
+        }
     }
     let stdout = buf.lock().unwrap_or_else(PoisonError::into_inner).clone();
     Some(Captured { success: status.success(), stdout, truncated: cut.load(Ordering::SeqCst) })
 }
 
-/// Waits up to [`TAIL`] for the reader to end. Whether it has.
-fn wait_for_reader(reader: &JoinHandle<()>) -> bool {
-    let until = Instant::now() + TAIL;
+/// Waits up to `within` for the reader to end. Whether it has.
+fn wait_for_reader(reader: &JoinHandle<()>, within: Duration) -> bool {
+    let until = Instant::now() + within;
     while !reader.is_finished() && Instant::now() < until {
         std::thread::sleep(POLL);
     }

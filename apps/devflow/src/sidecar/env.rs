@@ -74,11 +74,22 @@ pub fn get<'a>(env: &'a [(OsString, OsString)], key: &str) -> Option<&'a OsStr> 
 /// With a fallback, the first command gets at most three fifths of `timeout`, so a shell that
 /// hangs leaves the fallback some of it; the fallback gets what is left.
 pub fn probe_env(probe: &ProbeCmd, timeout: Duration) -> Option<Env> {
-    let Some(next) = &probe.fallback else { return probe_once(probe, timeout) };
-    let started = Instant::now();
-    probe_once(probe, timeout * 3 / 5).or_else(|| {
-        let left = timeout.saturating_sub(started.elapsed());
-        if left.is_zero() { None } else { probe_env(next, left) }
+    probe_env_by(probe, timeout, &Instant::now, &mut probe_once)
+}
+
+/// [`probe_env`] with the clock and the runner of one command as parameters, so the split of
+/// the timeout is tested without processes or real time.
+pub(super) fn probe_env_by(
+    probe: &ProbeCmd,
+    timeout: Duration,
+    now: &impl Fn() -> Instant,
+    run: &mut impl FnMut(&ProbeCmd, Duration) -> Option<Env>,
+) -> Option<Env> {
+    let Some(next) = &probe.fallback else { return run(probe, timeout) };
+    let started = now();
+    run(probe, timeout * 3 / 5).or_else(|| {
+        let left = timeout.saturating_sub(now().saturating_duration_since(started));
+        if left.is_zero() { None } else { probe_env_by(next, left, now, run) }
     })
 }
 
