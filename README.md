@@ -208,7 +208,8 @@ runs only the matching tests.
 ## Status and platforms
 
 - **Pre-1.0.** APIs change as apps need them. The crates are not on crates.io yet, because Rune
-  is consumed by a pinned git commit; for now, build your app inside this workspace.
+  is consumed by a pinned git commit; for now, build your app inside this workspace. The path
+  to 1.0 is in [ROADMAP.md](ROADMAP.md).
 - **macOS first.** CI runs on macOS 15, and the goldens are made on a Mac. The shell has code
   for Windows and Linux (tray colours, a release build without a console window, GNOME). CI
   checks that the shell compiles on Windows, but nothing runs there or on Linux yet. Help
