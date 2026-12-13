@@ -137,10 +137,11 @@ fn is_heading(line: &str) -> bool {
     (1..=6).contains(&hashes) && line[hashes..].starts_with(' ')
 }
 
-/// Whether `line` ends a field: the next field (`**Label:**`), a criterion or a heading.
+/// Whether `line` ends a field: the next field (`**Label:**` or `**Label**:`), a criterion or a
+/// heading.
 fn starts_part(line: &str) -> bool {
     let line = line.trim_start();
-    (line.starts_with("**") && line.contains(":**")) || criterion(line).is_some() || is_heading(line)
+    (line.starts_with("**") && (line.contains(":**") || line.contains("**:"))) || criterion(line).is_some() || is_heading(line)
 }
 
 /// A list item's text (`- x`, `* x`, `+ x`), for a line that is one.
@@ -162,12 +163,14 @@ enum Shape {
     Paragraphs,
 }
 
-/// The value of `**<label>:**`: the rest of its line and the lines after it, as `shape` says. A
-/// blank line right under the label is skipped.
+/// The value of `**<label>:**` (or `**<label>**:`, the label in any case): the rest of its line
+/// and the lines after it, as `shape` says. A blank line right under the label is skipped.
 fn field(lines: &[&str], label: &str, shape: Shape) -> String {
-    let tag = format!("**{label}:**");
-    let Some(at) = lines.iter().position(|l| l.trim_start().starts_with(&tag)) else { return String::new() };
-    let mut paragraphs: Vec<String> = vec![lines[at].trim_start()[tag.len()..].trim().to_owned()];
+    let tags = [format!("**{label}:**"), format!("**{label}**:")];
+    let len = tags[0].len();
+    let tagged = |line: &str| line.trim_start().get(..len).is_some_and(|head| tags.iter().any(|t| head.eq_ignore_ascii_case(t)));
+    let Some(at) = lines.iter().position(|l| tagged(l)) else { return String::new() };
+    let mut paragraphs: Vec<String> = vec![lines[at].trim_start()[len..].trim().to_owned()];
     for line in &lines[at + 1..] {
         let text = line.trim();
         if starts_part(line) {
@@ -224,18 +227,26 @@ fn clean(item: &str) -> &str {
 
 /// The number an item names by its form (`NN`, `#NN`, `NN-<slug>`, `NN: <title>`,
 /// `NN (<title>)`), if it has one of those forms.
-fn named_number(item: &str) -> Option<u32> {
+fn named_number(item: &str, tickets: &[Ticket]) -> Option<u32> {
     let bare = item.strip_prefix('#').map_or(item, str::trim_start);
     let (number, rest) = leading_number(bare)?;
     let slug = rest.strip_prefix('-').is_some_and(|s| !s.is_empty() && !s.contains(char::is_whitespace));
-    (rest.is_empty() || slug || rest.starts_with(':') || is_note(rest)).then_some(number)
+    (rest.is_empty() || slug || rest.starts_with(':') || is_note(number, rest, tickets)).then_some(number)
 }
 
-/// Whether what follows an item's number is one note in parentheses (` (<title>)`), with no
-/// parenthesis inside it, so `01 (a), 02 (b)` is never read as one item.
-fn is_note(rest: &str) -> bool {
+/// Whether what follows ticket `number` in an item is one note in parentheses (` (<title>)`),
+/// with no parenthesis inside it, so `01 (a), 02 (b)` is never read as one item, and naming no
+/// other ticket, so `01 (and 02)` is never read as 01 alone: a standalone number in the note
+/// (digits with no letter or digit beside them, `02`, `#2`, not `v2`) that is another ticket's.
+fn is_note(number: u32, rest: &str, tickets: &[Ticket]) -> bool {
     let inner = rest.trim_start().strip_prefix('(').and_then(|r| r.strip_suffix(')'));
-    inner.is_some_and(|i| !i.contains(['(', ')']))
+    let names_other = |text: &str| {
+        text.split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty() && w.bytes().all(|b| b.is_ascii_digit()))
+            .filter_map(|w| w.parse::<u32>().ok())
+            .any(|n| n != number && tickets.iter().any(|t| t.number == n))
+    };
+    inner.is_some_and(|i| !i.contains(['(', ')']) && !names_other(i))
 }
 
 /// The ticket whose title is `item`, case-insensitively.
@@ -260,7 +271,7 @@ fn titled_run(run: &str, tickets: &[Ticket]) -> Option<u32> {
     let bare = run.trim_start();
     let bare = bare.strip_prefix('#').map_or(bare, str::trim_start);
     let (number, rest) = leading_number(bare)?;
-    if is_note(rest) {
+    if is_note(number, rest, tickets) {
         // `NN (<title, with commas>)`: the number decides, as for one item.
         return tickets.iter().any(|t| t.number == number).then_some(number);
     }
@@ -296,7 +307,7 @@ pub fn blockers(raw: &str, tickets: &[Ticket]) -> Blockers {
             continue;
         }
         // A title wins over a form, so a ticket titled `404` or `2-factor` is found by it.
-        let found = titled(item, tickets).or_else(|| named_number(item).filter(|n| tickets.iter().any(|t| t.number == *n)));
+        let found = titled(item, tickets).or_else(|| named_number(item, tickets).filter(|n| tickets.iter().any(|t| t.number == *n)));
         match found {
             Some(n) => add(&mut out, n),
             None if !out.unmatched.iter().any(|u| u == item) => out.unmatched.push(item.to_owned()),

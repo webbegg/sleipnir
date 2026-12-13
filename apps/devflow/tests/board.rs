@@ -94,9 +94,17 @@ fn devflow_board_start_build_enablement_as_table() {
 /// `**Blocked by:**` line, so every ticket read as unblocked and all three started at once.
 #[test]
 fn devflow_board_start_build_refuses_tickets_without_a_blocked_by_line() {
-    let set = tickets(&[(1, "None"), (2, ""), (3, "  ")]);
+    let mut set = tickets(&[(1, "None"), (2, ""), (3, "  "), (4, "")]);
+    // A ticket already done waits on nothing: it is not counted.
+    set.list[3].status = "done".into();
     assert_eq!(board::can_start_build(&doc_with_tickets("done"), &set), Err(Refusal::NoBlockedBy(vec![2, 3])));
-    assert_eq!(Refusal::NoBlockedBy(vec![2, 3]).to_string(), "Tickets 2, 3 have no **Blocked by:** line, so the build can't tell what each waits on");
+    assert_eq!(
+        Refusal::NoBlockedBy(vec![2, 3]).to_string(),
+        "Tickets 2, 3 don't say what they're blocked by (a **Blocked by:** line, `None` if nothing), so the build can't order them"
+    );
+    set.list[1].status = "done".into();
+    set.list[2].status = "Done".into();
+    assert_eq!(board::can_start_build(&doc_with_tickets("done"), &set), Ok(()), "only done tickets lack the line");
 }
 
 #[test]

@@ -18,6 +18,7 @@ use fake_api::FakeApi;
 use serde_json::{Value, json};
 use sleipnir_devflow::client::Event;
 use sleipnir_devflow::config::{Role, Settings};
+use sleipnir_devflow::flow::board::Refusal;
 use sleipnir_devflow::flow::doc::{FlowDoc, Status};
 use sleipnir_devflow::flow::worktrees::Repo;
 use sleipnir_devflow::flows::{Action, Flows, Key};
@@ -242,6 +243,24 @@ fn devflow_board_live_start_build_creates_integration_and_starts_implementers_fo
     rig.drain();
     rig.settle("another plan");
     assert_eq!(rig.flow().sessions.len(), 4, "no ticket starts twice");
+    rig.link.close();
+}
+
+#[test]
+fn devflow_board_live_start_build_refuses_a_ticket_without_blocked_by_and_starts_nothing() {
+    let tmp = Tmp::new();
+    let dir = project(&tmp, &[("01-a.md", "None"), ("02-b.md", "")]);
+    let api = FakeApi::new(&[]).with_sessions();
+    let mut rig = Rig::new(&api, &dir);
+    let before = std::fs::read_to_string(dir.join(".scratch/export-csv/FLOW.md")).unwrap();
+    // The button is off, but a Start build that gets through anyway is checked again.
+    rig.start_build();
+    let error = rig.flows.boards.get(&rig.key).and_then(|b| b.error.clone());
+    assert_eq!(error, Some(Refusal::NoBlockedBy(vec![2]).to_string()));
+    assert_eq!(git(&dir, &["branch", "--list", "devflow/export-csv/integration"]), "", "no integration branch");
+    assert!(rig.flow().integration_branch.is_none() && rig.flow().base_sha.is_empty(), "{:#?}", rig.flow());
+    assert!(rig.flow().sessions.is_empty() && api.writes().is_empty(), "no agent starts");
+    assert_eq!(std::fs::read_to_string(dir.join(".scratch/export-csv/FLOW.md")).unwrap(), before, "FLOW.md untouched");
     rig.link.close();
 }
 

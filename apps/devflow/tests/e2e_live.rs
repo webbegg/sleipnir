@@ -218,7 +218,7 @@ fn planning(rig: &mut Rig) -> Result<(), Stopped> {
 /// Start build, then the build until the flow reaches Review.
 fn build(rig: &mut Rig) -> Result<(), Stopped> {
     let key = rig.key.clone().unwrap();
-    let (mut pressed, mut refusal) = (false, String::new());
+    let mut pressed = false;
     let k = key.clone();
     rig.pump("start build", mins(1), move |rt, log| {
         let st = state(rt);
@@ -233,17 +233,14 @@ fn build(rig: &mut Rig) -> Result<(), Stopped> {
             return Check::Wait;
         }
         let (Some(doc), Some(plan)) = (st.flows.docs.get(&k), st.flows.plans.get(&k)) else { return Check::Wait };
-        match board::can_start_build(doc, &plan.tickets) {
-            Ok(()) => {
-                pressed = true;
-                click(rt, log, Action::StartBuild(k.clone()));
-            }
-            Err(r) if r.to_string() != refusal => {
-                refusal = r.to_string();
-                log.line(format!("Start build is off: {refusal}"));
-            }
-            Err(_) => {}
+        // A refusal reads the files planning left, which no longer change: say so at once.
+        if let Err(r) = board::can_start_build(doc, &plan.tickets) {
+            let why = format!("Start build is off: {r}");
+            log.finding("tickets", why.clone());
+            return Check::Stop(why);
         }
+        pressed = true;
+        click(rt, log, Action::StartBuild(k.clone()));
         Check::Wait
     })?;
     rig.user.on_board = true;

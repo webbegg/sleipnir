@@ -212,6 +212,17 @@ fn devflow_tickets_blocked_by_edge_cases_as_table() {
         ("01 (Add button), 02 (Parse, validate)", b(&[1, 2], &[])),
         ("09 (Add button)", b(&[], &["09 (Add button)"])),
         ("01 (unclosed", b(&[], &["01 (unclosed"])),
+        // A note that names another ticket's number (a standalone number) is not read as the
+        // first ticket alone: the item stays unmatched, so the ticket stays blocked.
+        ("01 (and 02)", b(&[], &["01 (and 02)"])),
+        ("01 (after 03)", b(&[], &["01 (after 03)"])),
+        ("01 (see #4)", b(&[], &["01 (see #4)"])),
+        ("01 (Add button, after 02)", b(&[], &["01 (Add button", "after 02)"])),
+        // Words only, its own number, a number in a word, or a number that is no ticket: ticket 01.
+        ("01 (Strict argument parsing)", b(&[1], &[])),
+        ("01 (ticket 1)", b(&[1], &[])),
+        ("01 (v2 API)", b(&[1], &[])),
+        ("01 (step 9 of the plan)", b(&[1], &[])),
         // One unmatched item named twice is one warning.
         ("Streaming, Streaming", b(&[], &["Streaming"])),
     ];
@@ -235,6 +246,14 @@ fn devflow_tickets_parsing_survives_lists_paragraphs_fences_bom_and_crlf() {
     // A byte order mark and CRLF line endings.
     let t = tickets::parse("06-x.md", "\u{feff}# 06: Bom\r\n\r\n**Blocked by:** 01\r\n\r\n- [x] done\r\n").unwrap();
     assert_eq!((t.title.as_str(), t.blocked_by.as_str(), t.criteria.len(), t.criteria[0].done), ("Bom", "01", 1, true));
+}
+
+#[test]
+fn devflow_tickets_a_field_label_matches_in_any_case_and_with_its_colon_outside_the_bold() {
+    let t = tickets::parse("07-x.md", "# 07: X\n\n**Blocked By:** 01\n\n**status:** done\n").unwrap();
+    assert_eq!((t.blocked_by.as_str(), t.status.as_str()), ("01", "done"));
+    let t = tickets::parse("08-x.md", "# 08: X\n\n**What to build**: one\n**Blocked by**: 01, 02\n**Status**: ready-for-agent\n").unwrap();
+    assert_eq!((t.what.as_str(), t.blocked_by.as_str(), t.status.as_str()), ("one", "01, 02", "ready-for-agent"));
 }
 
 #[test]

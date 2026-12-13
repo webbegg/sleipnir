@@ -96,8 +96,8 @@ pub enum Refusal {
     NoTickets,
     /// Tickets share a number, so their `t<NN>` branches would collide.
     Duplicates(Vec<u32>),
-    /// Tickets with no `**Blocked by:**` line: what they wait on is unknown, so none may start as
-    /// if it waited on nothing.
+    /// Tickets not done with no `**Blocked by:**` line, or an empty one: what they wait on is
+    /// unknown, so none may start as if it waited on nothing.
     NoBlockedBy(Vec<u32>),
 }
 
@@ -120,8 +120,9 @@ impl fmt::Display for Refusal {
 
 /// Whether Start build is on: `FLOW.md` marks Tickets (8) done and at least one ticket parses.
 /// Two tickets with one number are refused too (T11's note): their `t<NN>` branches and
-/// worktrees would collide. So is a ticket with no `**Blocked by:**` line (one live run's agent
-/// wrote it inside a paragraph): read as blocked by nothing, it would start before its blockers. A cycle is not refused here; [`frontier`] reports it.
+/// worktrees would collide. So is a ticket not done with no `**Blocked by:**` line, or an empty
+/// one (one live run's agent wrote it inside a paragraph): read as blocked by nothing, it would
+/// start before its blockers. A cycle is not refused here; [`frontier`] reports it.
 pub fn can_start_build(doc: &FlowDoc, tickets: &Tickets) -> Result<(), Refusal> {
     if !doc.row(8).is_some_and(|r| r.state.trim().eq_ignore_ascii_case("done")) {
         return Err(Refusal::TicketsNotDone);
@@ -132,7 +133,7 @@ pub fn can_start_build(doc: &FlowDoc, tickets: &Tickets) -> Result<(), Refusal> 
     if !tickets.duplicates.is_empty() {
         return Err(Refusal::Duplicates(tickets.duplicates.clone()));
     }
-    let unknown: Vec<u32> = tickets.list.iter().filter(|t| t.blocked_by.trim().is_empty()).map(|t| t.number).collect();
+    let unknown: Vec<u32> = tickets.list.iter().filter(|t| !t.is_done() && t.blocked_by.trim().is_empty()).map(|t| t.number).collect();
     if !unknown.is_empty() {
         return Err(Refusal::NoBlockedBy(unknown));
     }

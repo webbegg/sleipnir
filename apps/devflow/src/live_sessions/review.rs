@@ -696,13 +696,18 @@ impl Link {
 
     /// "Close round" on fix `ticket` of flow `key` ([`decide::close_fix`]): done with nothing
     /// merged, or the review screen says why not. The diff is read again, as after a merge (git
-    /// did not change, so it shows the same). Whether `flows.json` changed.
+    /// did not change, so it shows the same). A close clears an earlier close's refusal and no
+    /// other message. Whether `flows.json` changed.
     pub(super) fn close_fix(&self, sessions: &mut Sessions, flows: &mut Flows, key: &Key, ticket: &str) -> bool {
         let Some(flow) = flow_of_mut(&mut sessions.saved, key) else { return false };
         let review = flows.reviews.entry(key.clone()).or_default();
-        review.error = decide::close_fix(flow, ticket).err();
-        if review.error.is_some() {
+        if let Err(why) = decide::close_fix(flow, ticket) {
+            review.error = Some(why);
             return false;
+        }
+        let refusals = [t!("review.close.not_fix"), t!("review.close.not_empty"), t!("review.close.active")];
+        if review.error.as_deref().is_some_and(|e| refusals.contains(&e)) {
+            review.error = None;
         }
         if review::fix_merged(&sessions.saved, flows, key) {
             self.load_diff(sessions, flows, key, false);

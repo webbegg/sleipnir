@@ -5,9 +5,10 @@
 //! most), and on the board resolves conflicts, retries a failed ticket once and cleans up once.
 //! A fix round waiting on "no commits" again after its Retry gets Close round (a finding).
 //!
-//! - Permissions: Allow once for `external_directory`, `read` and `edit` when every path is in
-//!   the run's folder or the skills or agents folder; every other request is rejected, and each
-//!   rejection (a `git push` above all) is a finding.
+//! - Permissions: Allow once for `external_directory` and `read` when every path is in the run's
+//!   folder or the skills or agents folder, and for `edit` when every path is in the run's repo
+//!   or devflow's data folder (its worktrees); a path with `..` or `.` in it never is. Every
+//!   other request is rejected, and each rejection (a `git push` above all) is a finding.
 //! - Forms: each question gets the option that says approve, yes, accept or proceed, else the
 //!   recommended one, else the first; a typed question gets [`TYPED`]. A form the dock cannot show
 //!   is dismissed (a finding); a refused reply is answered once more, then the run stops.
@@ -75,8 +76,11 @@ enum Cleanup {
 
 /// The scripted user.
 pub struct User {
-    /// The folders a permission may touch.
-    allowed: Vec<PathBuf>,
+    /// The folders `read` and `external_directory` may touch: the run's folder first, then the
+    /// skills and agents folders.
+    readable: Vec<PathBuf>,
+    /// The folders `edit` may touch: the run's repo and devflow's data folder.
+    editable: Vec<PathBuf>,
     /// The run's flow, once made.
     pub key: Option<Key>,
     /// Why the run must stop, when the user gives up.
@@ -88,6 +92,8 @@ pub struct User {
     nudged: bool,
     /// How many times each form was answered.
     tries: BTreeMap<String, u32>,
+    /// The forms whose last Submit sent nothing (a check here refused the answers, not the server).
+    unsent: BTreeSet<String>,
     retried: BTreeMap<String, Acted>,
     resolved: BTreeMap<String, Acted>,
     /// The fix rounds Close round was pressed on.
@@ -99,18 +105,21 @@ pub struct User {
 }
 
 impl User {
-    /// A user whose permissions may touch `root` and the skills folder (with its agents folder).
+    /// A user whose permissions may read `root` (canonical) and the skills folder (with its agents
+    /// folder), and edit `root/repo` and `root/data`.
     pub fn new(root: &Path, skills: &Path) -> User {
         let skills = skills.canonicalize().unwrap_or_else(|_| skills.to_owned());
         let agents = config::agents_dir(&skills);
         User {
-            allowed: vec![root.to_owned(), skills, agents],
+            readable: vec![root.to_owned(), skills, agents],
+            editable: vec![root.join("repo"), root.join("data")],
             key: None,
             stop: None,
             on_board: false,
             steers: 0,
             nudged: false,
             tries: BTreeMap::new(),
+            unsent: BTreeSet::new(),
             retried: BTreeMap::new(),
             resolved: BTreeMap::new(),
             closed: BTreeSet::new(),
@@ -171,9 +180,10 @@ impl User {
                 let why = if push { "an agent tried `git push`" } else { "an agent asked to run a command the config does not ask about" };
                 (PermissionReply::Reject, Some(format!("{why}: {what}")))
             }
-            "external_directory" | "read" | "edit" if !r.resources.is_empty() && r.resources.iter().all(|p| self.allows(p)) => {
+            "external_directory" | "read" | "edit" if !r.resources.is_empty() && r.resources.iter().all(|p| self.allows(&r.action, p)) => {
                 // The config allows the skills and agents folders and `*/.scratch/*` outright.
-                let preallowed = r.action == "external_directory" && r.resources.iter().all(|p| !normal(p).starts_with(&self.allowed[0]));
+                let outside = |p: &String| normal(p).is_some_and(|p| !p.starts_with(&self.readable[0]));
+                let preallowed = r.action == "external_directory" && r.resources.iter().all(outside);
                 let note = preallowed.then(|| format!("asked for a folder the serve config allows outright: {what}"));
                 (PermissionReply::Once, note)
             }
@@ -181,9 +191,11 @@ impl User {
         }
     }
 
-    fn allows(&self, path: &str) -> bool {
-        let path = normal(path);
-        path.is_absolute() && self.allowed.iter().any(|dir| path.starts_with(dir))
+    /// Whether `action` may touch `path`: an `edit` only in [`User::editable`], the rest in
+    /// [`User::readable`].
+    fn allows(&self, action: &str, path: &str) -> bool {
+        let dirs = if action == "edit" { &self.editable } else { &self.readable };
+        normal(path).is_some_and(|path| path.is_absolute() && dirs.iter().any(|dir| path.starts_with(dir)))
     }
 
     // --- forms ---
@@ -216,15 +228,16 @@ impl User {
                 dismiss(rt, &id);
                 continue;
             }
+            let who = if self.unsent.contains(&form) { "a check in devflow" } else { "the server" };
             if tries > 2 {
-                log.finding("form", format!("the server refused form {form} on {label} twice; dismissed"));
+                log.finding("form", format!("{who} refused form {form} on {label} twice; dismissed"));
                 dismiss(rt, &id);
                 self.stop = Some(format!("a form on {label} was refused twice"));
                 continue;
             }
             if tries == 2 {
                 let hints: Vec<&str> = questions.iter().filter_map(|q| q.hint.as_deref()).collect();
-                log.finding("form", format!("the server refused the answer to form {form} on {label}: {hints:?}"));
+                log.finding("form", format!("{who} refused the answer to form {form} on {label}: {hints:?}"));
             }
             let picks: Vec<Option<usize>> = questions.iter().map(pick).collect();
             log.line(format!("form {form} on {label} ({kind}), {} question(s):", questions.len()));
@@ -247,8 +260,11 @@ impl User {
                 }
                 st.sessions.submit_form()
             });
-            if !sent {
+            if sent {
+                self.unsent.remove(&form);
+            } else {
                 log.finding("form", format!("Submit sent nothing for form {form} on {label} (a check refused the answers)"));
+                self.unsent.insert(form);
             }
         }
     }
@@ -416,23 +432,28 @@ fn pick(q: &Question) -> Option<usize> {
 }
 
 /// `path` as a folder to compare: a trailing `*`, `**` or `/` dropped, and its longest existing
-/// part made canonical (`/var` is `/private/var`).
-fn normal(path: &str) -> PathBuf {
+/// part made canonical (`/var` is `/private/var`). `None` for a path with a `..` or `.` part,
+/// which the canonical prefix would not stop (`<root>/nope/../../etc` is outside `<root>`).
+fn normal(path: &str) -> Option<PathBuf> {
+    use std::path::Component;
     let trimmed = path.trim_end_matches('*').trim_end_matches('/');
     let path = PathBuf::from(if trimmed.is_empty() { "/" } else { trimmed });
+    if path.components().any(|c| matches!(c, Component::ParentDir | Component::CurDir)) {
+        return None;
+    }
     let mut base = path.as_path();
     let mut rest = Vec::new();
     loop {
         if let Ok(mut real) = base.canonicalize() {
             rest.iter().rev().for_each(|name| real.push(name));
-            return real;
+            return Some(real);
         }
         match (base.parent(), base.file_name()) {
             (Some(parent), Some(name)) => {
                 rest.push(name.to_owned());
                 base = parent;
             }
-            _ => return path,
+            _ => return Some(path),
         }
     }
 }
@@ -441,4 +462,63 @@ fn normal(path: &str) -> PathBuf {
 fn last_reply(sessions: &Sessions, session: &str) -> String {
     let Some(ui) = sessions.list.get(session) else { return String::new() };
     ui.transcript.iter().rev().find_map(|e| if let Entry::Turn(t) = e { t.has_reply().then(|| t.reply()) } else { None }).unwrap_or_default()
+}
+
+// The permission rules, checked without a server (these run with the plain tests).
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A run folder (`repo`, `data`, `config`, `out`) and a skills folder beside it, canonical.
+    fn folders(name: &str) -> (PathBuf, PathBuf) {
+        let base = std::env::temp_dir().join(format!("devflow-e2e-user-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        for dir in ["run/repo", "run/data", "run/config", "run/out", "home/skills", "home/agents"] {
+            std::fs::create_dir_all(base.join(dir)).unwrap();
+        }
+        let base = base.canonicalize().unwrap();
+        (base.join("run"), base.join("home/skills"))
+    }
+
+    fn ask(user: &User, action: &str, path: &Path) -> PermissionReply {
+        let r = Request { session: "s".into(), id: "p".into(), action: action.into(), resources: vec![path.display().to_string()], save: vec![] };
+        user.decide(&r).0
+    }
+
+    #[test]
+    fn devflow_e2e_user_edits_only_in_the_repo_and_data_and_only_reads_the_rest() {
+        let (root, skills) = folders("edit");
+        let user = User::new(&root, &skills);
+        let agents = skills.parent().unwrap().join("agents");
+        for (action, path, ok) in [
+            ("edit", root.join("repo/src/lib.rs"), true),
+            ("edit", root.join("data/worktrees/x/*"), true),
+            ("edit", root.join("config/opencode.json"), false),
+            ("edit", root.join("out/REPORT.md"), false),
+            ("edit", root.join("repo-sibling/x"), false),
+            ("edit", skills.join("tdd/SKILL.md"), false),
+            ("edit", agents.join("a.md"), false),
+            ("read", root.join("config/opencode.json"), true),
+            ("read", skills.join("tdd/SKILL.md"), true),
+            ("external_directory", agents.join("*"), true),
+            ("read", PathBuf::from("/etc/passwd"), false),
+        ] {
+            let want = if ok { PermissionReply::Once } else { PermissionReply::Reject };
+            assert_eq!(ask(&user, action, &path), want, "{action} {}", path.display());
+        }
+        let _ = std::fs::remove_dir_all(root.parent().unwrap());
+    }
+
+    #[test]
+    fn devflow_e2e_user_refuses_a_path_that_climbs_out_with_dot_dot() {
+        let (root, skills) = folders("dots");
+        let user = User::new(&root, &skills);
+        let climbs = [root.join("nope/../../../etc/x"), root.join("repo/../../x"), root.join("repo/nope/../../../../etc/passwd")];
+        for path in climbs {
+            for action in ["read", "edit", "external_directory"] {
+                assert_eq!(ask(&user, action, &path), PermissionReply::Reject, "{action} {}", path.display());
+            }
+        }
+        let _ = std::fs::remove_dir_all(root.parent().unwrap());
+    }
 }

@@ -314,6 +314,8 @@ pub fn dump(d: &Dump, flow: Option<&FlowRecord>) -> Vec<String> {
     match &d.client {
         Some(client) => {
             keep("sessions (markdown)", export::export_sessions(client, d.out, flow).map(|_| ()).map_err(|e| e.to_string()));
+            // The raw JSON goes there even when the export failed before making the folder.
+            keep("sessions/", std::fs::create_dir_all(d.out.join(export::SESSIONS_DIR)).map_err(|e| e.to_string()));
             for (i, s) in flow.sessions.iter().enumerate() {
                 let name = format!("{:02}-{}.json", i + 1, s.role.key());
                 let raw =

@@ -180,7 +180,7 @@
   "board.start.not_done": "Tickets are not done in FLOW.md",
   "board.start.no_tickets": "No ticket could be read",
   "board.start.duplicates": "More than one ticket is numbered {{numbers}}, and their branches would collide",
-  "board.start.no_blocked_by": "Tickets {{numbers}} have no **Blocked by:** line, so the build can't tell what each waits on",
+  "board.start.no_blocked_by": "Tickets {{numbers}} don't say what they're blocked by (a **Blocked by:** line, `None` if nothing), so the build can't order them",
   "board.reason.no_commits": "no commits",
   "board.reason.uncommitted": "uncommitted changes",
   "board.reason.failed": "failed",
