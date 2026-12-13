@@ -222,13 +222,20 @@ fn clean(item: &str) -> &str {
     item
 }
 
-/// The number an item names by its form (`NN`, `#NN`, `NN-<slug>`, `NN: <title>`), if it has one
-/// of those forms.
+/// The number an item names by its form (`NN`, `#NN`, `NN-<slug>`, `NN: <title>`,
+/// `NN (<title>)`), if it has one of those forms.
 fn named_number(item: &str) -> Option<u32> {
     let bare = item.strip_prefix('#').map_or(item, str::trim_start);
     let (number, rest) = leading_number(bare)?;
     let slug = rest.strip_prefix('-').is_some_and(|s| !s.is_empty() && !s.contains(char::is_whitespace));
-    (rest.is_empty() || slug || rest.starts_with(':')).then_some(number)
+    (rest.is_empty() || slug || rest.starts_with(':') || is_note(rest)).then_some(number)
+}
+
+/// Whether what follows an item's number is one note in parentheses (` (<title>)`), with no
+/// parenthesis inside it, so `01 (a), 02 (b)` is never read as one item.
+fn is_note(rest: &str) -> bool {
+    let inner = rest.trim_start().strip_prefix('(').and_then(|r| r.strip_suffix(')'));
+    inner.is_some_and(|i| !i.contains(['(', ')']))
 }
 
 /// The ticket whose title is `item`, case-insensitively.
@@ -245,7 +252,7 @@ fn says_none(raw: &str) -> bool {
 }
 
 /// The ticket `run` (several comma-separated items) names as a whole: a title with commas in it,
-/// bare or after `NN:` (whose number must be that ticket's).
+/// bare or after `NN:` (whose number must be that ticket's), or `NN (<note with commas>)`.
 fn titled_run(run: &str, tickets: &[Ticket]) -> Option<u32> {
     if let Some(n) = titled(run, tickets) {
         return Some(n);
@@ -253,6 +260,10 @@ fn titled_run(run: &str, tickets: &[Ticket]) -> Option<u32> {
     let bare = run.trim_start();
     let bare = bare.strip_prefix('#').map_or(bare, str::trim_start);
     let (number, rest) = leading_number(bare)?;
+    if is_note(rest) {
+        // `NN (<title, with commas>)`: the number decides, as for one item.
+        return tickets.iter().any(|t| t.number == number).then_some(number);
+    }
     let title = rest.strip_prefix(':')?;
     titled(title, tickets).filter(|n| *n == number)
 }

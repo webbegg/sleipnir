@@ -206,6 +206,12 @@ fn devflow_tickets_blocked_by_edge_cases_as_table() {
         ("03-two-factor", b(&[3], &[])),
         // `NN: <title>` whose number is missing stays unmatched, even when the title exists.
         ("09: Add button", b(&[], &["09: Add button"])),
+        // `NN (<title>)`, as a live run's planner wrote it: the number, whatever the title says.
+        ("01 (Add button)", b(&[1], &[])),
+        ("02 (Parse, validate)", b(&[2], &[])),
+        ("01 (Add button), 02 (Parse, validate)", b(&[1, 2], &[])),
+        ("09 (Add button)", b(&[], &["09 (Add button)"])),
+        ("01 (unclosed", b(&[], &["01 (unclosed"])),
         // One unmatched item named twice is one warning.
         ("Streaming, Streaming", b(&[], &["Streaming"])),
     ];

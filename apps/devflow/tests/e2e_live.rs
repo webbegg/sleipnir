@@ -247,11 +247,31 @@ fn build(rig: &mut Rig) -> Result<(), Stopped> {
         Check::Wait
     })?;
     rig.user.on_board = true;
-    rig.pump("build", mins(40), move |rt, _| {
+    rig.pump("build", mins(40), move |rt, log| {
         let st = state(rt);
         let Some(f) = record(st, Some(&key)) else { return Check::Stop("the flow is gone from flows.json".into()) };
         if let Some(e) = st.flows.boards.get(&key).and_then(|b| b.plan_error.clone()) {
             return Check::Stop(format!("the tickets can't be planned: {e:?}"));
+        }
+        // Run 3 waited 10 minutes on a ticket whose Blocked by named nothing devflow could match:
+        // with no ticket under way, such a ticket can never start, so say so at once.
+        let moving = f.tickets.iter().any(|t| matches!(t.state, TicketState::Ready | TicketState::Running | TicketState::Review));
+        if let (false, Some(plan)) = (moving, st.flows.plans.get(&key)) {
+            let stuck: Vec<String> = plan
+                .tickets
+                .list
+                .iter()
+                .zip(&plan.tickets.blockers)
+                .filter(|(t, b)| {
+                    !b.unmatched.is_empty() && f.tickets.iter().any(|r| r.id == board::ticket_id(t.number) && r.state == TicketState::Blocked)
+                })
+                .map(|(t, b)| format!("{} waits on {:?}", board::ticket_id(t.number), b.unmatched))
+                .collect();
+            if !stuck.is_empty() {
+                let why = format!("no ticket is under way and Blocked by matches no ticket: {}", stuck.join("; "));
+                log.finding("tickets", why.clone());
+                return Check::Stop(why);
+            }
         }
         match f.phase {
             Phase::Review => Check::Done(format!("every ticket merged: {:?}", f.tickets.iter().map(|t| (&t.id, t.state)).collect::<Vec<_>>())),
