@@ -2,9 +2,10 @@
 //! the hand-offs from research to planning and from planning to what is next, and the watch on
 //! the open flow's `FLOW.md`. Every server call and every read of the disk runs on a worker.
 //!
-//! The worker functions ([`create`], [`resume`], [`after_idle`]) take the [`Client`] and a
+//! The worker functions ([`create`], [`resume`], [`hand_to_planning`]) take the [`Client`] and a
 //! `send` for what the UI thread should apply ([`Msg`]), so a test drives them against a fake
-//! server. A session is announced to the UI thread (`Started`) before it is prompted, so the
+//! server; [`after_idle`] only reads the files and returns what it decided, which the UI thread
+//! checks still holds before planning starts. A session is announced to the UI thread (`Started`) before it is prompted, so the
 //! events of its run find it, as a Retry's new session does.
 
 use std::path::{Path, PathBuf};
@@ -22,7 +23,7 @@ use crate::flow::new::{self, BaseError, flow_dir};
 use crate::flow::tickets;
 use crate::flow::triage::{self, Kind, Next};
 use crate::flow::{store, watch};
-use crate::flows::apply::{Field, Handoff, How, Msg, Opened, Started, apply, handoff as gate};
+use crate::flows::apply::{Field, HandedOff, Handoff, How, Msg, Opened, Started, apply, handoff as gate};
 use crate::flows::build::ticket_handoff;
 use crate::flows::review;
 use crate::flows::{Action, Flows, Key, Request, Screen, flow_of};
@@ -76,7 +77,10 @@ pub fn create(client: &Client, plan: &Plan, request: Request, send: &dyn Fn(Msg)
     let prompt = prompt::role_prompt_for(Role::Research, &plan.skills_dir, &created.dir, &created.slug, Some(kind));
     let session = match client.create_session(&project) {
         Ok(id) => id,
-        Err(e) => return send(Msg::CreateFailed(Field::Form, t!("new.error.session", slug = created.slug, error = e))),
+        // The folder just made goes again, unless something else is in it now: a retried Start
+        // takes the same slug.
+        Err(e) if new::discard(&created) => return send(Msg::CreateFailed(Field::Form, t!("new.error.session", error = e))),
+        Err(e) => return send(Msg::CreateFailed(Field::Form, t!("new.error.session_kept", slug = created.slug, error = e))),
     };
     let doc = std::fs::read_to_string(created.dir.join("FLOW.md")).ok();
     send(Msg::Started(Started {
@@ -122,6 +126,10 @@ fn start_planning(client: &Client, plan: &Plan, planning: Planning, send: &dyn F
 /// Resume (S7) on a flow devflow does not know: reads its `FLOW.md` and goes by
 /// [`triage::resume`]. A planning session is started to run feature-flow `resume <slug>`; the
 /// board, Diagnose and a read-only flow open without a session.
+///
+/// The base branch is found as the new-flow form finds it; with none (no origin HEAD and a
+/// detached HEAD, or not a repo), Resume refuses with the form's reason rather than record the
+/// flow with an empty base, which Build and its base check could not use.
 pub fn resume(client: &Client, plan: &Plan, key: Key, send: &dyn Fn(Msg)) {
     let path = flow_dir(&key.0, &key.1).join("FLOW.md");
     let read = match store::read(&path) {
@@ -129,8 +137,11 @@ pub fn resume(client: &Client, plan: &Plan, key: Key, send: &dyn Fn(Msg)) {
         Err(e) => return send(Msg::ResumeFailed(key, t!("flows.error.read", path = path.display(), error = e))),
     };
     let doc = Some(read.doc.to_text());
+    let base = match new::base_branch(&key.0) {
+        Ok(base) => base,
+        Err(e) => return send(Msg::ResumeFailed(key.clone(), t!("flows.error.base", slug = key.1, error = e))),
+    };
     let next = triage::resume(&read.doc, new::has_devflow_refs(&key.0, &key.1));
-    let base = new::base_branch(&key.0).unwrap_or_default();
     match next {
         Next::Planning => {
             let planning = Planning { key: key.clone(), kind: None, base, doc, focus: true };
@@ -142,18 +153,21 @@ pub fn resume(client: &Client, plan: &Plan, key: Key, send: &dyn Fn(Msg)) {
     }
 }
 
-/// A hand-off on a session that went Idle (S5): reads the files now and decides. Research with
-/// `research.md` starts the planning session; anything else is a [`Msg::Decided`].
-pub fn after_idle(client: &Client, plan: &Plan, handoff: &Handoff, session: &str, base: &str, send: &dyn Fn(Msg)) {
+/// A hand-off on a session that went Idle (S5): reads the files now and decides, nothing more.
+/// The UI thread checks that the reading still holds (`Link::handed_off`) before anything starts.
+pub fn after_idle(handoff: &Handoff, session: &str) -> HandedOff {
     let decision = handoff::decide(&handoff.key.0, &handoff.key.1, handoff.role);
-    if decision.next == Next::Planning {
-        let planning = Planning { key: handoff.key.clone(), kind: handoff.kind, base: base.to_owned(), doc: decision.doc.clone(), focus: false };
-        if let Err(why) = start_planning(client, plan, planning, send) {
-            send(Msg::Decided { key: handoff.key.clone(), session: session.to_owned(), next: Next::Waiting(why), doc: decision.doc });
-        }
-        return;
+    HandedOff { key: handoff.key.clone(), session: session.to_owned(), kind: handoff.kind, next: decision.next, doc: decision.doc }
+}
+
+/// Research's hand-off to planning, once the UI thread found it still holds: starts the planning
+/// session from base branch `base`; if it cannot, the flow waits on its research session.
+pub fn hand_to_planning(client: &Client, plan: &Plan, handed: HandedOff, base: &str, send: &dyn Fn(Msg)) {
+    let HandedOff { key, session, kind, doc, .. } = handed;
+    let planning = Planning { key: key.clone(), kind, base: base.to_owned(), doc: doc.clone(), focus: false };
+    if let Err(why) = start_planning(client, plan, planning, send) {
+        send(Msg::Decided { key, session, next: Next::Waiting(why), doc });
     }
-    send(Msg::Decided { key: handoff.key.clone(), session: session.to_owned(), next: decision.next, doc: decision.doc });
 }
 
 /// The open flow's `FLOW.md` watch.
@@ -268,11 +282,12 @@ impl Link {
         settings: &Settings,
         skills_dir: &Path,
     ) -> bool {
-        let plan = Plan::new(settings, skills_dir);
         let mut saved = false;
         for (session, state) in states {
             if !matches!(state, RunState::Idle) {
                 review::ran_again(flows, &session);
+                // What a hand-off read of its last Idle no longer holds.
+                flows.taken.remove(&session);
             }
             // A ticket session's hand-off (S10), a diagnose, code-review or retro session's (S11);
             // a flow's research and planning go on below.
@@ -291,23 +306,53 @@ impl Link {
                     saved |= apply(sessions, flows, msg);
                 }
                 How::Read => {
-                    let base = flow_of(&sessions.saved, &handoff.key).map(|f| f.base_branch.clone()).unwrap_or_default();
-                    let plan = plan.clone();
+                    // Once per run: a second Idle of it (a resync) is not read again.
+                    if !flows.taken.insert(session.clone()) {
+                        continue;
+                    }
                     let (key, id) = (handoff.key.clone(), session.clone());
-                    let started = self.try_call("devflow-handoff", move |client, out| {
-                        after_idle(client, &plan, &handoff, &session, &base, &|m| {
-                            out.send(Live::Flow(m));
-                        });
+                    let started = self.try_call("devflow-handoff", move |_, out| {
+                        out.send(Live::Flow(Msg::HandedOff(after_idle(&handoff, &session))));
                         Ok(())
                     });
                     // A hand-off that cannot run is not dropped: the flow waits with why, and Retry.
                     if let Err(why) = started {
+                        flows.taken.remove(&id);
                         saved |= apply(sessions, flows, Msg::Decided { key, session: id, next: Next::Waiting(why), doc: None });
                     }
                 }
             }
         }
         saved
+    }
+
+    /// Checks a hand-off's reading on the UI thread (S5, S7), passing any other message through:
+    /// it holds only while its session has not run again since that Idle (still taken), is still
+    /// the flow's current one, and the flow runs in that session's phase (a steer meanwhile, or a
+    /// flow that moved on, and it is dropped). Then research's Planning starts the planning
+    /// session on a worker, and anything else comes back as the [`Msg::Decided`] to apply.
+    pub(super) fn handed_off(&self, sessions: &Sessions, flows: &Flows, msg: Msg, settings: &Settings, skills_dir: &Path) -> Option<Msg> {
+        let Msg::HandedOff(handed) = msg else { return Some(msg) };
+        let holds =
+            flows.taken.contains(&handed.session) && gate(&sessions.saved, &handed.session, &RunState::Idle).is_some_and(|h| h.key == handed.key);
+        if !holds {
+            return None;
+        }
+        if handed.next != Next::Planning {
+            let HandedOff { key, session, next, doc, .. } = handed;
+            return Some(Msg::Decided { key, session, next, doc });
+        }
+        let base = flow_of(&sessions.saved, &handed.key).map(|f| f.base_branch.clone()).unwrap_or_default();
+        let plan = Plan::new(settings, skills_dir);
+        let (key, id) = (handed.key.clone(), handed.session.clone());
+        let started = self.try_call("devflow-planning", move |client, out| {
+            hand_to_planning(client, &plan, handed, &base, &|m| {
+                out.send(Live::Flow(m));
+            });
+            Ok(())
+        });
+        // A planning session that cannot start is not dropped: the flow waits with why, and Retry.
+        started.err().map(|why| Msg::Decided { key, session: id, next: Next::Waiting(why), doc: None })
     }
 
     /// Watches the open flow's files (S6): every second a worker compares a hash of their bytes,

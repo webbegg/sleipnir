@@ -20,7 +20,7 @@ use sleipnir_devflow::flow::doc::{FlowDoc, Status};
 use sleipnir_devflow::flow::triage::{Kind, Next};
 use sleipnir_devflow::flows::apply::{Field, Handoff, How, Msg};
 use sleipnir_devflow::flows::{Action, Flows, Request, Screen};
-use sleipnir_devflow::live_sessions::triage::{Plan, after_idle, create, resume};
+use sleipnir_devflow::live_sessions::triage::{Plan, after_idle, create, hand_to_planning, resume};
 use sleipnir_devflow::live_sessions::{self, Link};
 use sleipnir_devflow::session::saved::{self, FlowRecord, Phase, Saved, SessionRecord};
 use sleipnir_devflow::session::{RunState, Sessions};
@@ -166,11 +166,27 @@ fn devflow_triage_live_create_says_why_it_cannot_and_writes_nothing() {
     let sent = collect(&api, |send| create(&api.client, &plan(), request(&dir, Kind::Feature, None), send));
     assert!(matches!(&sent[0].0, Msg::CreateFailed(Field::Base, why) if why.contains("detached")), "{sent:?}");
     assert!(!dir.join(".scratch").exists() && api.writes().is_empty(), "nothing written, no session");
-    // A server that refuses the session: the flow is on disk, and the form says how to get it back.
+}
+
+#[test]
+fn devflow_triage_live_a_refused_session_leaves_no_folder_and_the_next_start_reuses_the_slug() {
+    let tmp = Tmp::new();
+    let dir = project(&tmp);
+    // A server that refuses the session, twice: the folder devflow just made goes, each time.
     let down = FakeApi::new(&[]);
-    let sent = collect(&down, |send| create(&down.client, &plan(), request(&dir, Kind::Feature, Some("main")), send));
-    assert!(matches!(&sent[0].0, Msg::CreateFailed(Field::Form, why) if why.contains("export-csv") && why.contains("Resume")), "{sent:?}");
-    assert!(dir.join(".scratch/export-csv/FLOW.md").is_file());
+    for attempt in 1..=2 {
+        let sent = collect(&down, |send| create(&down.client, &plan(), request(&dir, Kind::Feature, Some("main")), send));
+        assert!(
+            matches!(&sent[0].0, Msg::CreateFailed(Field::Form, why) if !why.contains("written") && !why.contains("Resume")),
+            "{attempt}: the form does not say FLOW.md was written: {sent:?}"
+        );
+        assert_eq!(scratch_of(&dir), Vec::<String>::new(), "{attempt}: no .scratch/<slug>/ left behind");
+    }
+    // The next Start takes the slug again, not `export-csv-2`.
+    let api = server();
+    let sent = collect(&api, |send| create(&api.client, &plan(), request(&dir, Kind::Feature, Some("main")), send));
+    assert_eq!(started(&sent[0].0).key.1, "export-csv", "{sent:?}");
+    assert_eq!(scratch_of(&dir), ["export-csv"]);
 }
 
 /// The names in `.scratch/`.
@@ -279,6 +295,31 @@ fn devflow_triage_live_resume_goes_by_the_flow_md() {
     );
 }
 
+#[test]
+fn devflow_triage_live_resume_without_a_base_branch_refuses_and_stores_nothing() {
+    let tmp = Tmp::new();
+    let dir = project(&tmp);
+    // No origin and a detached HEAD: no base branch can be found.
+    git(&dir, &["checkout", "-q", "--detach"]);
+    let key = (dir.clone(), "export-csv".to_owned());
+    let tickets_done = ROUTING.replace("| 8 | Tickets | run | always | pending | |", "| 8 | Tickets | run | always | done | |");
+    // Planning (a session would start) and the board (a record would be saved).
+    for (name, text) in [("planning", ROUTING), ("board", tickets_done.as_str())] {
+        flow_file(&dir, text);
+        let api = server();
+        let mut rig = Rig::new(&api);
+        rig.flows.resuming.insert(key.clone());
+        rig.flows.actions.push(Action::Resume(key.clone()));
+        rig.until("Resume's result", |r| r.flows.error.is_some() || !r.sessions.saved.flows.is_empty());
+        assert!(rig.sessions.saved.flows.is_empty(), "{name}: no record, so none with an empty base: {:?}", rig.sessions.saved.flows);
+        let error = rig.flows.error.clone().unwrap_or_default();
+        assert!(error.contains("export-csv") && error.contains("detached"), "{name}: the list says why: {error}");
+        assert!(!rig.flows.resuming.contains(&key), "{name}: Resume can be pressed again");
+        assert_eq!(session_posts(&api), 0, "{name}: no session");
+        rig.link.close();
+    }
+}
+
 // --- the hand-offs ---
 
 fn handoff(dir: &Path, role: Role) -> Handoff {
@@ -291,16 +332,15 @@ fn devflow_triage_live_research_idle_reads_its_files_then_starts_planning_or_wai
     let dir = project(&tmp);
     flow_file(&dir, INITIAL);
     let api = server();
-    // Idle without research.md: waiting, "research.md missing", and no session.
-    let sent = collect(&api, |send| after_idle(&api.client, &plan(), &handoff(&dir, Role::Research), "r1", "main", send));
-    assert!(
-        matches!(&sent[0].0, Msg::Decided { next: Next::Waiting(why), session, .. } if why == "research.md missing" && session == "r1"),
-        "{sent:?}"
-    );
-    assert!(api.writes().is_empty());
-    // The file lands before the Idle is handled (not before the last poll): planning starts.
+    // Idle without research.md: waiting, "research.md missing".
+    let read = after_idle(&handoff(&dir, Role::Research), "r1");
+    assert_eq!((read.next, read.session.as_str()), (Next::Waiting("research.md missing".into()), "r1"));
+    // The file lands before the Idle is handled (not before the last poll): planning is next. The
+    // worker only reads: the session starts once the UI thread found that reading still holds.
     std::fs::write(dir.join(".scratch/export-csv/research.md"), "# notes\n").unwrap();
-    let sent = collect(&api, |send| after_idle(&api.client, &plan(), &handoff(&dir, Role::Research), "r1", "main", send));
+    let read = after_idle(&handoff(&dir, Role::Research), "r1");
+    assert_eq!((&read.next, read.kind), (&Next::Planning, Some(Kind::Goal)));
+    let sent = collect(&api, |send| hand_to_planning(&api.client, &plan(), read.clone(), "main", send));
     let s = started(&sent[0].0);
     assert_eq!((s.phase, s.kind, s.focus, s.session.role), (Phase::Planning, Some(Kind::Goal), false, Role::Planning));
     assert_eq!(sent[0].1, 1, "handed over before its prompt");
@@ -308,7 +348,7 @@ fn devflow_triage_live_research_idle_reads_its_files_then_starts_planning_or_wai
     assert!(prompt.starts_with("This is a goal request.") && prompt.contains("resume export-csv"), "{prompt}");
     // A server that cannot make the session: the flow waits with why.
     let down = FakeApi::new(&[]);
-    let sent = collect(&down, |send| after_idle(&down.client, &plan(), &handoff(&dir, Role::Research), "r1", "main", send));
+    let sent = collect(&down, |send| hand_to_planning(&down.client, &plan(), read, "main", send));
     assert!(matches!(&sent[0].0, Msg::Decided { next: Next::Waiting(_), session, .. } if session == "r1"), "{sent:?}");
 }
 
@@ -316,32 +356,29 @@ fn devflow_triage_live_research_idle_reads_its_files_then_starts_planning_or_wai
 fn devflow_triage_live_planning_idle_reads_flow_md_at_that_moment() {
     let tmp = Tmp::new();
     let dir = project(&tmp);
-    let api = server();
-    let decide = |api: &FakeApi| {
-        let sent = collect(api, |send| after_idle(&api.client, &plan(), &handoff(&dir, Role::Planning), "p1", "main", send));
-        match &sent[0].0 {
-            Msg::Decided { next, doc, .. } => (next.clone(), doc.clone()),
-            other => panic!("{other:?}"),
-        }
+    // The worker only reads (no client): no hand-off of planning starts a session.
+    let decide = || {
+        let read = after_idle(&handoff(&dir, Role::Planning), "p1");
+        assert_eq!(read.session, "p1");
+        (read.next, read.doc)
     };
     flow_file(&dir, ROUTING);
-    assert_eq!(decide(&api).0, Next::Waiting("planning stopped before Tickets".into()));
+    assert_eq!(decide().0, Next::Waiting("planning stopped before Tickets".into()));
     let map = ROUTING.replace("| 3 | Map | skip | well scoped | skipped | |", "| 3 | Map | run | unknown area | pending | |");
     flow_file(&dir, &map);
-    assert_eq!(decide(&api).0, Next::Paused("Map"));
+    assert_eq!(decide().0, Next::Paused("Map"));
     let bug = ROUTING
         .replace("Status: routing", "Status: approved")
         .replace("| 2 | Diagnose | skip | nothing is broken | skipped | |", "| 2 | Diagnose | run | it is broken | pending | |");
     flow_file(&dir, &bug);
-    assert_eq!(decide(&api).0, Next::Diagnose);
+    assert_eq!(decide().0, Next::Diagnose);
     let done = ROUTING.replace("| 8 | Tickets | run | always | pending | |", "| 8 | Tickets | run | always | done | |");
     flow_file(&dir, &done);
-    let (next, doc) = decide(&api);
+    let (next, doc) = decide();
     assert_eq!(next, Next::Board);
     assert_eq!(FlowDoc::parse(&doc.unwrap()).row(8).unwrap().state, "done", "the FLOW.md it read goes to the view");
     std::fs::remove_file(dir.join(".scratch/export-csv/FLOW.md")).unwrap();
-    assert!(matches!(decide(&api).0, Next::Waiting(why) if why.contains("FLOW.md")));
-    assert!(api.writes().is_empty(), "no hand-off of planning starts a session");
+    assert!(matches!(decide().0, Next::Waiting(why) if why.contains("FLOW.md")));
 }
 
 // --- through the link ---
@@ -438,6 +475,36 @@ fn devflow_triage_live_the_link_creates_a_flow_hands_off_and_watches_its_flow_md
     );
     assert_eq!(rig2.sessions.saved.flows[0].waiting.as_deref(), Some("overloaded"));
     rig2.link.close();
+    rig.link.close();
+}
+
+#[test]
+fn devflow_triage_live_a_steer_before_the_research_hand_off_applies_starts_no_planning() {
+    let tmp = Tmp::new();
+    let dir = project(&tmp);
+    let api = server();
+    let mut rig = Rig::new(&api);
+    let skills = Path::new("/skills");
+    rig.flows.actions.push(Action::Create(request(&dir, Kind::Feature, None)));
+    rig.until("the flow", |r| !r.sessions.saved.flows.is_empty());
+    std::fs::write(dir.join(".scratch/export-csv/research.md"), "# notes\n").unwrap();
+    api.set("POST /api/session", 200, json!({ "data": { "id": "s2" } }));
+    // Research goes Idle: its hand-off is read on a worker. Before what it read is applied, the
+    // user steers the research session and a new run starts.
+    rig.link.handoffs(&mut rig.sessions, &mut rig.flows, vec![("s1".into(), RunState::Idle)], &rig.settings, skills);
+    rig.link.handoffs(&mut rig.sessions, &mut rig.flows, vec![("s1".into(), RunState::Working)], &rig.settings, skills);
+    for _ in 0..25 {
+        std::thread::sleep(Duration::from_millis(20));
+        rig.drain();
+    }
+    assert_eq!(session_posts(&api), 1, "no planning session: {:?}", api.routes());
+    let flow = &rig.sessions.saved.flows[0];
+    assert_eq!((flow.phase, flow.sessions.len(), flow.waiting.as_deref()), (Phase::Research, 1, None), "still in research");
+    // The steer's run ends Idle in turn: its own hand-off starts planning.
+    rig.link.handoffs(&mut rig.sessions, &mut rig.flows, vec![("s1".into(), RunState::Idle)], &rig.settings, skills);
+    rig.until("the planning session", |r| r.sessions.saved.flows[0].sessions.len() == 2);
+    assert_eq!(rig.sessions.saved.flows[0].phase, Phase::Planning);
+    assert_eq!(session_posts(&api), 2, "{:?}", api.routes());
     rig.link.close();
 }
 

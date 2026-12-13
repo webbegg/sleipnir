@@ -169,6 +169,70 @@ fn devflow_triage_base_branch_detection() {
     assert_eq!(new::base_branch(&plain.path().join("missing")), Err(BaseError::NotARepo));
 }
 
+#[cfg(unix)]
+#[test]
+fn devflow_triage_discard_removes_only_the_folder_create_made_as_it_made_it() {
+    use std::os::unix::fs::symlink;
+    let tmp = Tmp::new();
+    let make = |title: &str| new::create(tmp.path(), title, REQUEST).unwrap();
+    // As written: removed, and its slug is free again.
+    let created = make("Export CSV");
+    assert!(new::discard(&created));
+    assert!(created.dir.symlink_metadata().is_err());
+    // A file added into it meanwhile: kept, its FLOW.md too.
+    let created = make("Export CSV");
+    assert_eq!(created.slug, "export-csv", "not export-csv-2");
+    std::fs::write(created.dir.join("notes.md"), "mine").unwrap();
+    assert!(!new::discard(&created));
+    assert!(created.dir.join("notes.md").is_file() && created.dir.join("FLOW.md").is_file());
+    // Its FLOW.md changed: kept.
+    let edited = make("Edited");
+    std::fs::write(edited.dir.join("FLOW.md"), "edited").unwrap();
+    assert!(!new::discard(&edited));
+    assert_eq!(std::fs::read_to_string(edited.dir.join("FLOW.md")).unwrap(), "edited");
+    // Its FLOW.md a link to a file just like it: kept, link and file.
+    let linked = make("Linked");
+    let copy = tmp.path().join("copy.md");
+    std::fs::rename(linked.dir.join("FLOW.md"), &copy).unwrap();
+    symlink(&copy, linked.dir.join("FLOW.md")).unwrap();
+    assert!(!new::discard(&linked));
+    assert!(linked.dir.join("FLOW.md").symlink_metadata().is_ok() && copy.is_file());
+    // The folder itself a link to one just like it: kept, nothing removed through the link.
+    let moved = make("Moved");
+    let elsewhere = tmp.path().join("elsewhere");
+    std::fs::rename(&moved.dir, &elsewhere).unwrap();
+    symlink(&elsewhere, &moved.dir).unwrap();
+    assert!(!new::discard(&moved));
+    assert!(moved.dir.symlink_metadata().is_ok() && elsewhere.join("FLOW.md").is_file());
+}
+
+#[test]
+fn devflow_triage_has_devflow_refs_takes_the_slug_literally() {
+    // A slug comes from a folder name on disk: glob characters in it match nothing but themselves.
+    let tmp = Tmp::new();
+    repo(tmp.path(), "main");
+    git(tmp.path(), &["branch", "devflow/abc/integration"]);
+    git(tmp.path(), &["branch", "devflow/abcd/t01"]);
+    for (slug, want) in [
+        ("abc", true),
+        ("abcd", true),
+        ("ab", false),
+        ("a*", false),
+        ("*", false),
+        ("**", false),
+        ("a**", false),
+        ("[a]bc", false),
+        ("[a-z]bc", false),
+        ("ab?", false),
+        ("abc/*", false),
+        ("*/*", false),
+    ] {
+        assert_eq!(new::has_devflow_refs(tmp.path(), slug), want, "{slug}");
+    }
+    let plain = Tmp::new();
+    assert!(!new::has_devflow_refs(plain.path(), "abc"), "not a repo");
+}
+
 // --- the prompts ---
 
 const SKILLS: &str = "/home/u/marcsh-matt/skills";

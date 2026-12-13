@@ -465,6 +465,8 @@ pub fn drain(link: &mut Link, sessions: &mut Sessions, terminals: &mut Terminals
             }
             Msg::TerminalFailed(why) => terminals.failed(why),
             Msg::Flow(msg) => {
+                // A hand-off's reading applies only if it still holds (S5, S7).
+                let Some(msg) = link.handed_off(sessions, flows, msg, settings, skills_dir) else { continue };
                 // S7's planning hand-off approved a bug route: Diagnose starts (S11).
                 let diagnose = review::diagnose_next(&msg);
                 let mut save = flow_apply::apply(sessions, flows, msg);

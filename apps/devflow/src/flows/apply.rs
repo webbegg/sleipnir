@@ -52,11 +52,26 @@ pub enum Field {
     Form,
 }
 
+/// What a hand-off worker read and decided for a research or planning session that went Idle
+/// (S5, S7). It is only a proposal: the link applies it (as [`Msg::Decided`], or by starting the
+/// planning session) only if, back on the UI thread, the session has not run again since and the
+/// flow still runs in its phase.
+#[derive(Clone, Debug)]
+pub struct HandedOff {
+    pub key: Key,
+    pub session: String,
+    pub kind: Option<Kind>,
+    pub next: Next,
+    pub doc: Option<String>,
+}
+
 /// What a flow worker sends.
 #[derive(Clone, Debug)]
 pub enum Msg {
     Started(Started),
     Opened(Opened),
+    /// A hand-off's reading, for the link's check ([`HandedOff`]).
+    HandedOff(HandedOff),
     /// A hand-off of `session` decided `next`, from the files it read.
     Decided {
         key: Key,
@@ -86,6 +101,8 @@ pub fn apply(sessions: &mut Sessions, flows: &mut Flows, msg: Msg) -> bool {
         Msg::Started(started) => start(sessions, flows, started),
         Msg::Opened(opened) => open(sessions, flows, opened),
         Msg::Decided { key, session, next, doc } => decide(sessions, flows, &key, &session, &next, doc),
+        // The link checks it first and applies what holds ([`crate::live_sessions`]).
+        Msg::HandedOff(_) => false,
         Msg::Scanned { project, entries } => {
             flows.scanned.retain(|e| e.project != project);
             flows.scanned.extend(entries);
