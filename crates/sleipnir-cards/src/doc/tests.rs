@@ -93,6 +93,15 @@ fn studio_card_doc_refuses_broken_references() {
             "details",
         ),
         ("id inside details", Box::new(|v| block_mut(v, "more")["blocks"][0]["id"] = json!("inner")), "id"),
+        ("single with no options", Box::new(|v| block_mut(v, "pick")["options"] = json!([])), "`pick` has no options"),
+        ("multi with no options", Box::new(|v| block_mut(v, "also")["options"] = json!([])), "`also` has no options"),
+        ("ragged chart", Box::new(|v| block_mut(v, "trend")["figure"]["series"][0]["values"] = json!([1.0])), "`trend`"),
+        ("ragged table", Box::new(|v| block_mut(v, "options")["figure"]["rows"][1] = json!(["only one"])), "`options`"),
+        ("revision.new twice", Box::new(|v| v["revision"]["new"] = json!(["why", "why"])), "`why`"),
+        ("zero-width picture", Box::new(|v| block_mut(v, "shots")["figure"]["items"][0]["width"] = json!(0)), "`login-before`"),
+        ("zero-height picture", Box::new(|v| block_mut(v, "shots")["figure"]["items"][2]["height"] = json!(0)), "`login-new`"),
+        ("file pr_url", Box::new(|v| v["facts"]["reference"]["pr_url"] = json!("file:///etc/passwd")), "pr_url"),
+        ("javascript pr_url", Box::new(|v| v["facts"]["reference"]["pr_url"] = json!("javascript:alert(1)")), "pr_url"),
     ];
     for (what, change, needle) in rows {
         let mut v = every();
@@ -128,6 +137,9 @@ fn studio_card_doc_outcome_round_trips_and_is_checked() {
         ("string to single", json!({ "pick": "wait" }), "pick"),
         ("list to text", json!({ "note": ["a"] }), "note"),
         ("two options to single", json!({ "pick": ["wait", "stub"] }), "pick"),
+        ("no option to single", json!({ "pick": [] }), "`pick`"),
+        ("no option to multi", json!({ "also": [] }), "`also`"),
+        ("one option twice", json!({ "also": ["retry", "retry"] }), "`retry`"),
     ];
     for (what, answers, needle) in rows {
         let mut v = past();
@@ -162,6 +174,27 @@ fn studio_card_doc_chip_is_derived() {
     ];
     for (author, actions, want) in rows {
         assert_eq!(base(author, actions.clone()), want, "{author} with {actions}");
+    }
+}
+
+/// Reading a card through serde checks it as `Card::parse` does: there is one way in.
+#[test]
+fn studio_card_doc_serde_checks_too() {
+    let mut v = every();
+    block_mut(&mut v, "why")["id"] = json!("lead");
+    let e = serde_json::from_value::<Card>(v.clone()).err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(e.contains("`lead` is used twice"), "from_value accepted or misnamed: {e:?}");
+    let e = serde_json::from_str::<Card>(&v.to_string()).err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(e.contains("`lead` is used twice"), "from_str accepted or misnamed: {e:?}");
+    assert!(serde_json::from_value::<Card>(every()).is_ok());
+}
+
+#[test]
+fn studio_card_doc_https_pr_url_is_kept() {
+    for url in ["https://github.com/o/r/pull/1", "http://localhost:3000/pr/1"] {
+        let mut v = every();
+        v["facts"]["reference"]["pr_url"] = json!(url);
+        assert!(parse(&v).is_ok(), "{url}");
     }
 }
 

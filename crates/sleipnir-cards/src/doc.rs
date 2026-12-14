@@ -16,27 +16,58 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-/// One card.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Card {
-    pub id: String,
-    pub title: String,
-    pub author: Author,
-    /// The person's own words this card answers.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub you_asked: Option<String>,
-    /// Absent on a first card (version 1).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub revision: Option<Revision>,
-    pub blocks: Vec<Block>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub actions: Vec<Action>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub facts: Option<Facts>,
-    /// Present only on a past card: what the person answered and pressed.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub outcome: Option<Outcome>,
+/// The card's fields, declared once for [`Card`] and for the unchecked form serde reads
+/// first ([`Unchecked`]), so the two never drift apart.
+macro_rules! card_fields {
+    ($(#[$m:meta])* $vis:vis struct $name:ident) => {
+        $(#[$m])*
+        $vis struct $name {
+            pub id: String,
+            pub title: String,
+            pub author: Author,
+            /// The person's own words this card answers.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub you_asked: Option<String>,
+            /// Absent on a first card (version 1).
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub revision: Option<Revision>,
+            pub blocks: Vec<Block>,
+            /// None on a note.
+            #[serde(default, skip_serializing_if = "Vec::is_empty")]
+            pub actions: Vec<Action>,
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub facts: Option<Facts>,
+            /// Present only on a past card: what the person answered and pressed.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub outcome: Option<Outcome>,
+        }
+    };
+}
+
+card_fields! {
+    /// One card. Reading one through serde (`serde_json::from_str`, `from_value`) checks it as
+    /// [`Card::parse`] does; a card built or changed in code is checked by [`Card::check`].
+    #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+    #[serde(deny_unknown_fields, try_from = "Unchecked")]
+    pub struct Card
+}
+
+card_fields! {
+    /// A card as read, before its parts are checked against each other.
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Unchecked
+}
+
+impl TryFrom<Unchecked> for Card {
+    type Error = DocError;
+
+    fn try_from(u: Unchecked) -> Result<Card, DocError> {
+        let Unchecked { id, title, author, you_asked, revision, blocks, actions, facts, outcome } = u;
+        let card = Card { id, title, author, you_asked, revision, blocks, actions, facts, outcome };
+        card.check()?;
+        Ok(card)
+    }
 }
 
 /// Who wrote the card.
@@ -326,9 +357,7 @@ fn is_false(b: &bool) -> bool {
 impl Card {
     /// Reads a card from JSON, refusing unknown fields and parts that don't fit together.
     pub fn parse(json: &str) -> Result<Card, DocError> {
-        let card: Card = serde_json::from_str(json).map_err(|e| DocError(format!("card: {e}")))?;
-        card.check()?;
-        Ok(card)
+        serde_json::from_str(json).map_err(|e| DocError(format!("card: {e}")))
     }
 
     /// What the card is: the app's own cards are attentions; otherwise one with actions is a
@@ -346,15 +375,26 @@ impl Card {
         self.blocks.iter().filter(|b| matches!(b, Block::Question { .. }))
     }
 
-    fn check(&self) -> Result<(), DocError> {
+    /// Whether the card's parts fit together, naming the first that does not. Reading a card
+    /// runs it; call it on a card built or changed in code before handing it on.
+    pub fn check(&self) -> Result<(), DocError> {
         let err = |m: String| Err(DocError(m));
         let mut ids = HashSet::new();
         for b in &self.blocks {
             if !ids.insert(b.id()) {
                 return err(format!("block id `{}` is used twice", b.id()));
             }
-            if let Block::Question { id, kind, options, recommended, .. } = b {
-                check_question(id, *kind, options.as_deref(), recommended)?;
+            match b {
+                Block::Question { id, kind, options, recommended, .. } => check_question(id, *kind, options.as_deref(), recommended)?,
+                Block::Figure { id, figure, .. } => check_figure(id, figure)?,
+                Block::Details { id, blocks, .. } => {
+                    for inner in blocks {
+                        if let Inner::Figure { figure, .. } = inner {
+                            check_figure(id, figure)?;
+                        }
+                    }
+                }
+                Block::Answer { .. } | Block::Paragraph { .. } => {}
             }
         }
         if let Some(r) = &self.revision {
@@ -364,6 +404,15 @@ impl Card {
             if let Some(n) = r.new.iter().find(|n| !ids.contains(n.as_str())) {
                 return err(format!("revision names block `{n}`, which is not a top-level block"));
             }
+            let mut seen = HashSet::new();
+            if let Some(n) = r.new.iter().find(|n| !seen.insert(n.as_str())) {
+                return err(format!("revision names block `{n}` twice"));
+            }
+        }
+        if let Some(url) = self.facts.as_ref().and_then(|f| f.reference.as_ref()).and_then(|r| r.pr_url.as_deref())
+            && !(url.starts_with("https://") || url.starts_with("http://"))
+        {
+            return err(format!("facts.reference.pr_url `{url}` is not an http(s) link"));
         }
         if self.actions.iter().filter(|a| a.primary).count() > 1 {
             return err("more than one primary action".into());
@@ -396,12 +445,19 @@ impl Card {
             (QuestionKind::Text, Answer::Options(_)) => err(format!("outcome gives options to text question `{question}`")),
             (_, Answer::Text(_)) => err(format!("outcome gives words to choice question `{question}`")),
             (kind, Answer::Options(picked)) => {
+                if picked.is_empty() {
+                    return err(format!("outcome picks no option on question `{question}`"));
+                }
                 if *kind == QuestionKind::Single && picked.len() > 1 {
                     return err(format!("outcome picks {} options on single question `{question}`", picked.len()));
                 }
                 let known: Vec<&str> = options.iter().flatten().map(|c| c.id.as_str()).collect();
-                match picked.iter().find(|p| !known.contains(&p.as_str())) {
-                    Some(p) => err(format!("outcome picks `{p}`, which is not an option of `{question}`")),
+                if let Some(p) = picked.iter().find(|p| !known.contains(&p.as_str())) {
+                    return err(format!("outcome picks `{p}`, which is not an option of `{question}`"));
+                }
+                let mut seen = HashSet::new();
+                match picked.iter().find(|p| !seen.insert(p.as_str())) {
+                    Some(p) => err(format!("outcome picks `{p}` twice on question `{question}`")),
                     None => Ok(()),
                 }
             }
@@ -415,6 +471,7 @@ fn check_question(id: &str, kind: QuestionKind, options: Option<&[Choice]>, reco
         (QuestionKind::Text, None) => return if recommended.is_empty() { Ok(()) } else { err(format!("text question `{id}` recommends an option")) },
         (QuestionKind::Text, Some(_)) => return err(format!("text question `{id}` has options")),
         (_, None) => return err(format!("question `{id}` has no options")),
+        (_, Some([])) => return err(format!("question `{id}` has no options")),
         (_, Some(o)) => o,
     };
     let mut seen = HashSet::new();
@@ -430,6 +487,27 @@ fn check_question(id: &str, kind: QuestionKind, options: Option<&[Choice]>, reco
         return err(format!("single question `{id}` recommends more than one option"));
     }
     Ok(())
+}
+
+/// A figure's shape: a chart's series and a table's rows as long as their labels and columns,
+/// pictures with a size. `id` is the block it sits in.
+fn check_figure(id: &str, figure: &Figure) -> Result<(), DocError> {
+    let err = |m: String| Err(DocError(m));
+    match figure {
+        Figure::Chart { x_labels, series, .. } => match series.iter().find(|s| s.values.len() != x_labels.len()) {
+            Some(s) => err(format!("chart `{id}`: series `{}` has {} values for {} labels", s.name, s.values.len(), x_labels.len())),
+            None => Ok(()),
+        },
+        Figure::Table { columns, rows } => match rows.iter().position(|r| r.len() != columns.len()) {
+            Some(i) => err(format!("table `{id}`: row {i} has {} cells for {} columns", rows[i].len(), columns.len())),
+            None => Ok(()),
+        },
+        Figure::Pictures { items } => match items.iter().find(|p| p.width == 0 || p.height == 0) {
+            Some(p) => err(format!("pictures `{id}`: picture `{}` has no size ({} x {})", p.image, p.width, p.height)),
+            None => Ok(()),
+        },
+        Figure::Bars { .. } | Figure::Diff { .. } | Figure::Code { .. } => Ok(()),
+    }
 }
 
 #[cfg(test)]

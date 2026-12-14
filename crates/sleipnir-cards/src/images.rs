@@ -44,10 +44,11 @@ impl ImageSource for NoImages {
 
 impl Picture {
     /// The picture's box (points) in a card `width` wide: its own size, scaled down to fit and
-    /// never up, keeping its shape.
+    /// never up, keeping its shape. No room (or a picture with no size, which reading a card
+    /// refuses) gives no box.
     pub fn fit(&self, width: f32) -> (f32, f32) {
         let (w, h) = (self.width as f32, self.height as f32);
-        if w <= 0.0 || h <= 0.0 {
+        if w <= 0.0 || h <= 0.0 || width <= 0.0 {
             return (0.0, 0.0);
         }
         let scale = (width / w).min(1.0);

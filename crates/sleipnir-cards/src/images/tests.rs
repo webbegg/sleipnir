@@ -20,5 +20,7 @@ fn studio_card_doc_images_resolve_by_id_or_fall_back() {
 fn studio_card_doc_picture_box_scales_down_to_fit_keeping_its_shape() {
     assert_eq!(picture("a", 640, 400).fit(320.0), (320.0, 200.0));
     assert_eq!(picture("a", 200, 100).fit(320.0), (200.0, 100.0), "never scaled up");
-    assert_eq!(picture("a", 0, 100).fit(320.0), (0.0, 0.0), "an empty picture has no box");
+    assert_eq!(picture("a", 0, 100).fit(320.0), (0.0, 0.0), "an empty picture has no box (the parser refuses one)");
+    assert_eq!(picture("a", 100, 50).fit(-10.0), (0.0, 0.0), "no room, no box");
+    assert_eq!(picture("a", 100, 50).fit(0.0), (0.0, 0.0));
 }
