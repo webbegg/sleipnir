@@ -1,8 +1,8 @@
 # Roadmap
 
 Where Sleipnir is going, up to 1.0.0. Each version links to its GitHub milestone, which lists
-the deliverables and when the version counts as done. The workspace is at 0.1.0 and not yet
-tagged.
+the deliverables and when the version counts as done. What each released version changed is in
+[CHANGELOG.md](CHANGELOG.md).
 
 ## What 1.0 means
 

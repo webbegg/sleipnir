@@ -53,6 +53,32 @@ The full list is in [AGENTS.md](AGENTS.md); it is written for coding agents but 
 code is laid out for anyone reading it. The design system's rules (tokens only, six type sizes,
 the spacing scale, one accent per screen) are in [docs/ui-library.md](docs/ui-library.md).
 
+## Versions and releases
+
+All crates and apps share one version, `[workspace.package]`'s in `Cargo.toml`, and follow
+[semver](https://semver.org). Before 1.0:
+
+- a **minor** version (0.2.0 → 0.3.0) may break anything: Sleipnir's public Rust API, the
+  `sleipnir.json` format, the plugin API, or the settings and approval files on disk;
+- a **patch** version (0.2.0 → 0.2.1) only fixes, and breaks none of those;
+- a Rune bump that changes Sleipnir's public API is a minor version.
+
+From 1.0 those contracts are frozen, and breaking one is a major version
+([ROADMAP.md](ROADMAP.md)). Nothing is published to crates.io: a release is a git tag.
+
+A change someone using Sleipnir would notice gets a line under `## [Unreleased]` in
+[CHANGELOG.md](CHANGELOG.md), in the PR that makes it. To cut a release:
+
+1. In one PR, set the version in `Cargo.toml` (and `Cargo.lock`, with `cargo check`), and rename
+   `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD`, leaving a new empty `## [Unreleased]` above
+   it and updating the links at the bottom.
+2. Once it is merged, tag main as it is now and push the tag:
+   `git fetch origin && git tag -a vX.Y.Z -m vX.Y.Z origin/main && git push origin vX.Y.Z`.
+   A pushed `v*` tag is never moved or deleted; a mistake is fixed by the next patch version.
+3. `.github/workflows/release.yml` checks that the tag is on main and names the workspace
+   version, and publishes a GitHub release with that section as its notes
+   (`scripts/release-notes.py vX.Y.Z` prints them locally).
+
 ## License
 
 Sleipnir is [MIT](LICENSE) licensed.
