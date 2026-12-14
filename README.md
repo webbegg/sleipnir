@@ -78,7 +78,16 @@ The first build fetches and compiles Rune, so give it a few minutes.
 
 ## Build an app
 
-Copy `apps/starter` to `apps/<name>`; the workspace picks up every folder in `apps/`. Then
+In a repo of your own, start from the template (it builds on a release tag):
+
+```sh
+cargo generate --git https://github.com/webbegg/sleipnir --branch main templates/app
+```
+
+[`docs/use-sleipnir.md`](docs/use-sleipnir.md) says what it sets up, and how to add Sleipnir to
+a crate you already have.
+
+In this repo, copy `apps/starter` to `apps/<name>`; the workspace picks up every folder in `apps/`. Then
 rename what says "starter": the package and its `[[bin]]` in `Cargo.toml`, the `id` in
 `sleipnir.json` (two apps with one id share their settings), and the crate and binary names in
 `src/main.rs` and `tests/`. Finally draw its own goldens with

@@ -10,7 +10,9 @@ A bump is its own PR, with nothing else in it.
 1. Pick the new commit (full SHA) on Rune's `main`.
 2. Replace the old `rev` on **every** `anomalyco/rune` line of `Cargo.toml`.
 3. `cargo update -p rune` (the other Rune packages follow the same source), then confirm
-   `python3 scripts/check-rune-pin.py` passes.
+   `python3 scripts/check-rune-pin.py` passes. Make the same change in
+   `templates/app/Cargo.toml` (and its `rust-toolchain.toml`, if Rune needs a newer Rust):
+   `python3 scripts/check-template.py` fails until it matches.
 4. Read Rune's `CHANGELOG.md` between the two revs (`git log -p <old>..<new> -- CHANGELOG.md`
    in a Rune checkout, or the copy under `~/.cargo/git/checkouts/rune-*/<short-rev>/`), and
    note in the PR body what changes for Sleipnir.
