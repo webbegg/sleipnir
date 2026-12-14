@@ -76,6 +76,12 @@ cargo run -p sleipnir-desktop   # the reference app, with two example plugins
 
 The first build fetches and compiles Rune, so give it a few minutes.
 
+Or download the desktop app: each [release](https://github.com/webbegg/sleipnir/releases) from
+0.3.0 has `sleipnir-X.Y.Z-macos-universal.zip`, for Apple silicon and Intel. It is signed ad
+hoc, not by an Apple Developer ID, so macOS asks before it first opens: on macOS 15 and later,
+open it once, close the dialog, then **System Settings › Privacy & Security › Open Anyway**
+([more](docs/use-sleipnir.md#ship-it-as-a-app)).
+
 ## Build an app
 
 In a repo of your own, start from the template (it builds on a release tag):
@@ -217,7 +223,8 @@ runs only the matching tests.
 ## Status and platforms
 
 - **Pre-1.0.** APIs change as apps need them. The crates are not on crates.io yet, because Rune
-  is consumed by a pinned git commit; for now, build your app inside this workspace. The path
+  is consumed by a pinned git commit; an app depends on a release tag from git
+  ([docs/use-sleipnir.md](docs/use-sleipnir.md)). The path
   to 1.0 is in [ROADMAP.md](ROADMAP.md).
 - **macOS first.** CI runs on macOS 15, and the goldens are made on a Mac. The shell has code
   for Windows and Linux (tray colours, a release build without a console window, GNOME). CI

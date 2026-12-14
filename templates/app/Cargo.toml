@@ -9,6 +9,11 @@ publish = false
 name = "{{project-name}}"
 path = "src/main.rs"
 
+# The macOS bundle's identifier (scripts/bundle-macos.py): a reverse-DNS name
+# you own, which macOS keys the app's permissions and preferences on.
+[package.metadata.sleipnir]
+bundle-id = "{{bundle_prefix}}.{{project-name}}"
+
 # A workspace of its own, not a member of one around it.
 [workspace]
 

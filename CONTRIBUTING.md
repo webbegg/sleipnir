@@ -78,8 +78,9 @@ A change someone using Sleipnir would notice gets a line under `## [Unreleased]`
    `git fetch origin && git tag -a vX.Y.Z -m vX.Y.Z origin/main && git push origin vX.Y.Z`.
    A pushed `v*` tag is never moved or deleted; a mistake is fixed by the next patch version.
 3. `.github/workflows/release.yml` checks that the tag is on main and names the workspace
-   version, and publishes a GitHub release with that section as its notes
-   (`scripts/release-notes.py vX.Y.Z` prints them locally).
+   version, builds the desktop app (`scripts/bundle-macos.py apps/desktop --universal`), and
+   publishes a GitHub release with that section as its notes
+   (`scripts/release-notes.py vX.Y.Z` prints them locally) and the app's zip attached.
 
 ## License
 

@@ -10,6 +10,10 @@ publish.workspace = true
 name = "sleipnir"
 path = "src/main.rs"
 
+# The macOS bundle's identifier (scripts/bundle-macos.py).
+[package.metadata.sleipnir]
+bundle-id = "io.github.webbegg.sleipnir"
+
 [dependencies]
 sleipnir-plugin = { path = "../../crates/sleipnir-plugin" }
 sleipnir-settings = { path = "../../crates/sleipnir-settings" }

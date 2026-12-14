@@ -10,7 +10,7 @@ the checkout as a fresh repo is; its build goes to `<folder>/target` unless
 this checkout's crates instead of the release tag (the code on a branch is
 what must build; the tag is checked by scripts/check-template.py), then runs
 `cargo fmt --check`, `cargo clippy --all-targets -D warnings` and `cargo test`
-in it. Exits with the first failing step's status. The CI `template` job runs
+in it, and on macOS its `scripts/bundle-macos.py --profile dev`. Exits with the first failing step's status. The CI `template` job runs
 it.
 
 Needs cargo-generate (`cargo install cargo-generate --locked`).
@@ -109,6 +109,9 @@ def main(argv):
     run(["cargo", "fmt", "--check"], app, env)
     run(["cargo", "clippy", "--all-targets", "--", "-D", "warnings"], app, env)
     run(["cargo", "test"], app, env)
+    # The template's bundler, on the debug build `cargo test` made.
+    if sys.platform == "darwin":
+        run([sys.executable, "scripts/bundle-macos.py", "--profile", "dev"], app, env)
     print("try-template: ok")
     return 0
 

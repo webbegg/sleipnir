@@ -55,10 +55,47 @@ Then write your app: an `AppDef` and a `sleipnir.json`, handed to `sleipnir_shel
 rustdoc of `sleipnir-shell` ("Creating an app") describes both
 (`cargo doc -p sleipnir-shell --open` in your app).
 
+## Ship it as a .app
+
+`scripts/bundle-macos.py` (in the template; copy it from a release otherwise) makes the macOS
+app, run in the folder with the app's `Cargo.toml` and `sleipnir.json`:
+
+```sh
+python3 scripts/bundle-macos.py --universal
+```
+
+It builds a release binary for Apple silicon and Intel (`rustup target add
+aarch64-apple-darwin x86_64-apple-darwin` once; without `--universal`, for this Mac only),
+then writes `<name>.app` and `<id>-<version>-macos-universal.zip` into `target/bundle/`. The
+name and `id` come from `sleipnir.json`, the version from `Cargo.toml`, and the bundle
+identifier from `Cargo.toml` too, a reverse-DNS name you own:
+
+```toml
+[package.metadata.sleipnir]
+bundle-id = "com.example.my-app"
+```
+
+`--profile dev` bundles a debug build, `--bin` picks one of several binaries, and
+`MACOSX_DEPLOYMENT_TARGET` sets the oldest macOS it runs on (default 11.0).
+
+The app is **signed ad hoc**: macOS can tell it hasn't been changed since, but not who made
+it, so it asks before a downloaded copy first opens. Tell people how to get past that once:
+
+- **macOS 15 and later:** open it once and close the dialog that says Apple couldn't check it,
+  then **System Settings › Privacy & Security › Open Anyway** (shown for about an hour after
+  that attempt) and confirm with an administrator's password.
+- **Earlier macOS:** Control-click the app › **Open**.
+- **If macOS says the app "is damaged"**, its seal was broken on the way (an unzip tool that
+  changed its files, say): unzip it again with Finder, or, trusting where it came from, clear
+  the download mark with `xattr -dr com.apple.quarantine /path/to/App.app`.
+
+Signing with an Apple Developer ID and notarizing removes that step; Sleipnir doesn't do it
+yet ([ROADMAP.md](../ROADMAP.md)).
+
 ## Moving to a newer release
 
 Change every `tag`, then copy the new release's Rune `rev` (dependencies and
-`[patch.crates-io]`) and its `rust-toolchain.toml`, and read its CHANGELOG section for what to
+`[patch.crates-io]`), its `rust-toolchain.toml` and its `scripts/bundle-macos.py`, and read its CHANGELOG section for what to
 change in your code.
 
 ## Platforms
@@ -70,8 +107,11 @@ platforms aren't tested yet ([ROADMAP.md](../ROADMAP.md), 0.5.0).
 
 `scripts/check-template.py` (in `scripts/check` and CI's lint job) fails when
 `templates/app` drifts from the repo: another Rune rev, a different patch list, toolchain or
-`rustfmt.toml`, or a tag other than `v` and the workspace version. The release PR that bumps
+`rustfmt.toml`, a bundler other than `scripts/bundle-macos.py`, or a tag other than `v` and
+the workspace version. The release PR that bumps
 the version therefore bumps the template's tag too, and any doc line naming a tag. Until a
 release includes the template (0.3.0), the docs generate it from `--branch main`; that release
 switches them to its `--tag`. `scripts/try-template.py` renders the
-template and builds and tests it against the checkout; CI's `template` job runs it on every PR.
+template and builds, tests and bundles it against the checkout; CI's `template` job runs it on
+every PR. The release workflow bundles the desktop app (`--universal`) and attaches the zip to
+the release; it runs only on a tag, not on PRs.
