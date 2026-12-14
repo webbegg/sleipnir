@@ -227,6 +227,18 @@ fn flockr_host_reader_ends_and_a_closed_terminal_is_forgotten() {
     host.close(&addr);
     assert!(host.exit_status(&addr).is_none(), "closed: forgotten");
 
+    // Exited and queued, not yet taken, when the app closes it: the queued event goes too.
+    let queued = host.run(sh("exit 0")).unwrap();
+    let _queued = host.attach(&queued).unwrap();
+    let end = Instant::now() + Duration::from_secs(5);
+    while host.exit_status(&queued).is_none() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(host.exit_status(&queued).is_some());
+    host.close(&queued);
+    assert!(!host.take_events().iter().any(|e| matches!(e, HostEvent::Exited(a) if *a == queued)), "a queued event is dropped");
+
+    // Closed before it exits: nothing is recorded later.
     let gone = host.run(sh("sleep 0.3")).unwrap();
     let _source = host.attach(&gone).unwrap();
     host.close(&gone);

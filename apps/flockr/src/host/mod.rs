@@ -263,6 +263,11 @@ impl Worker {
 
     /// Ends the group by `deadline`, then drops the PTY (its `Drop` waits on the child, which is
     /// gone by then).
+    ///
+    /// Known upstream gap: alacritty_terminal 0.26's `Drop for Pty` sends SIGHUP to the child's
+    /// pid even when it was reaped already, so in the instant between our reap and this drop a
+    /// reused pid could get it. Not worked around here (the only way out is leaking the master
+    /// fd per closed pane); to be reported upstream with a repro.
     fn end(self, deadline: Instant) {
         let Worker { mut pty, .. } = self;
         let pgid = pty.pgid();
