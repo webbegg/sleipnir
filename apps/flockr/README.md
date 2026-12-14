@@ -34,6 +34,9 @@ real data folder.
 `tests/flockr.rs` runs the app headless. `tests/goldens.rs` draws the start and every scene,
 dark and light (`goldens_flockr`), and `tests/snap.rs` checks that `--snap` writes nothing.
 `tests/host.rs` runs `/bin/sh` programs on real PTYs through the host (`scripts/check flockr_host`).
+`tests/bench.rs` is the engine's throughput gate, ignored by default: 64 MiB of mixed ANSI output
+shown in at most 2 s (`cargo test -p sleipnir-flockr --release --test bench -- --ignored`; about
+1 s on the dev Mac).
 
 ```sh
 scripts/check flockr
