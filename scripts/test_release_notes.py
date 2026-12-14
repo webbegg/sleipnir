@@ -91,6 +91,42 @@ class ReleaseNotes(unittest.TestCase):
             "```sh\ncargo run\n-p x\n```\n| a | b |\n| --- | --- |\n",
         )
 
+    def test_a_wrapped_line_starting_with_a_pr_number_is_joined(self):
+        text = "# Changelog\n\n## [0.1.0] - 2026-12-14\n\n- Renamed in\n#115 onward, and\nmore.\n"
+        out = run("v0.1.0", changelog=text)
+        self.assertEqual(out.stdout, "- Renamed in #115 onward, and more.\n", out.stderr)
+
+    def test_a_heading_or_link_inside_a_fence_does_not_end_the_section(self):
+        text = (
+            "# Changelog\n\n## [0.1.0] - 2026-12-14\n\n```md\n## not a version\n[a]: b\n```\n"
+            "after\n\n## [0.0.1] - 2026-12-01\n\n- x\n"
+        )
+        out = run("v0.1.0", changelog=text)
+        self.assertEqual(out.stdout, "```md\n## not a version\n[a]: b\n```\nafter\n", out.stderr)
+
+    def test_tilde_fences_indented_code_and_hard_breaks_stay_as_written(self):
+        text = (
+            "# Changelog\n\n## [0.1.0] - 2026-12-14\n\n"
+            "~~~\na\nb\n~~~\n\n    code a\n    code b\n\nline one  \nline two\\\nline three\n"
+        )
+        out = run("v0.1.0", changelog=text)
+        self.assertEqual(
+            out.stdout,
+            "~~~\na\nb\n~~~\n\n    code a\n    code b\n\nline one  \nline two\\\nline three\n",
+            out.stderr,
+        )
+
+    def test_a_table_header_with_a_comment_is_read(self):
+        cargo = '[workspace.package] # shared\nversion = "0.1.0" # the one version\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Cargo.toml").write_text(cargo)
+            (root / "CHANGELOG.md").write_text(CHANGELOG)
+            out = subprocess.run(
+                [sys.executable, str(SCRIPT), "v0.1.0", str(root)], capture_output=True, text=True
+            )
+        self.assertEqual(out.returncode, 0, out.stderr)
+
     def test_a_tag_that_is_not_v_and_three_numbers_fails(self):
         for tag in ["0.1.0", "v0.1", "v0.1.0-rc1", "release"]:
             out = run(tag)

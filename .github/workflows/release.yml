@@ -42,10 +42,18 @@ jobs:
       - name: Notes
         run: python3 scripts/release-notes.py "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
 
+      # The release attaches to wherever the tag points when it is created, so a
+      # tag moved since this run started (force-pushed) is refused rather than
+      # released unchecked.
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >
-          gh release create "$GITHUB_REF_NAME" --verify-tag
-          --title "Sleipnir $GITHUB_REF_NAME"
-          --notes-file "$RUNNER_TEMP/notes.md"
+        run: |
+          now=$(git ls-remote origin "refs/tags/$GITHUB_REF_NAME^{}" "refs/tags/$GITHUB_REF_NAME" | awk '{ if (index($2, "^{}")) p = $1; else if (t == "") t = $1 } END { print (p != "" ? p : t) }')
+          if [ "$now" != "$GITHUB_SHA" ]; then
+            echo "::error::$GITHUB_REF_NAME now points at ${now:-nothing}, not the checked $GITHUB_SHA"
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "Sleipnir $GITHUB_REF_NAME" \
+            --notes-file "$RUNNER_TEMP/notes.md"

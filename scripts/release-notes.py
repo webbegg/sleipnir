@@ -21,32 +21,51 @@ TAG = re.compile(r"^v(\d+\.\d+\.\d+)$")
 VERSION = re.compile(r'^version\s*=\s*"([^"]*)"')
 # A section ends at the next `## ` heading or at the link definitions at the end.
 END = re.compile(r"^(## |\[[^\]]+\]:\s)")
-# A line that starts a block of its own rather than continuing the one above.
-BLOCK = re.compile(r"^\s*(#|>|\||```|([-*+]|\d+\.)\s)")
+# A line that starts a block of its own rather than continuing the one above:
+# a heading, quote, table row, HTML, or list item.
+BLOCK = re.compile(r"^\s*(#{1,6}(\s|$)|>|\||<|([-*+]|\d+\.)\s)")
+# Blocks nothing may be joined onto.
+SHUT = re.compile(r"^\s*(#{1,6}(\s|$)|\||<)")
+FENCE = re.compile(r"^\s*(```|~~~)")
+
+
+class Fences:
+    """Whether a line is inside a ``` or ~~~ code fence, line by line."""
+
+    def __init__(self):
+        self.open = None
+
+    def step(self, line):
+        """True when `line` is a fence's own line or inside one."""
+        match = FENCE.match(line)
+        if match and self.open is None:
+            self.open = match.group(1)
+            return True
+        if match and match.group(1) == self.open:
+            self.open = None
+            return True
+        return self.open is not None
 
 
 def unwrap(lines):
-    """Joins each wrapped paragraph or list item onto one line; code fences,
-    headings and tables stay as written."""
+    """Joins each wrapped paragraph or list item onto one line. Code (fenced or
+    indented), headings, tables, HTML and hard breaks stay as written."""
     out = []
-    fenced = False
+    fences = Fences()
     joinable = False
     for line in lines:
-        if line.lstrip().startswith("```"):
-            fenced = not fenced
-            out.append(line)
-            joinable = False
-        elif fenced or not line.strip():
+        if fences.step(line) or not line.strip():
             out.append(line)
             joinable = False
         elif BLOCK.match(line):
             out.append(line)
-            joinable = not line.lstrip().startswith(("#", "|"))
-        elif joinable:
+            joinable = not SHUT.match(line)
+        elif joinable and not out[-1].endswith(("  ", "\\")):
             out[-1] = out[-1].rstrip() + " " + line.strip()
         else:
             out.append(line)
-            joinable = True
+            # A line indented four spaces after a break is code, not text.
+            joinable = not line.startswith(("    ", "\t")) or joinable
     return out
 
 
@@ -54,7 +73,7 @@ def workspace_version(cargo):
     """`[workspace.package]`'s `version`, or None."""
     table = None
     for line in cargo.splitlines():
-        stripped = line.strip()
+        stripped = line.split("#", 1)[0].strip()
         if stripped.startswith("["):
             table = stripped
             continue
@@ -71,8 +90,9 @@ def section(changelog, version):
     for n, line in enumerate(lines):
         if heading.match(line):
             body = []
+            fences = Fences()
             for rest in lines[n + 1 :]:
-                if END.match(rest):
+                if not fences.step(rest) and END.match(rest):
                     break
                 body.append(rest)
             return body
