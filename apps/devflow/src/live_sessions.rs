@@ -45,6 +45,11 @@ pub enum Msg {
         old: String,
         new: String,
     },
+    /// A Retry of `session` (its id before any replacement) ended: why it failed, if it did.
+    Retried {
+        session: String,
+        error: Option<String>,
+    },
     /// The server refused a form's reply, or the reply failed (S8): the dock opens again on the
     /// question the message names.
     Refused {
@@ -162,18 +167,14 @@ impl Link {
         self.ptys.set_binary(binary);
     }
 
-    /// Stops reading events and removes every open PTY (the app closes, S12). It waits for each
-    /// removal, so the server is still there to take them: the caller stops it afterwards.
+    /// Stops reading events and removes every open PTY (the app closes, S12). It waits for the
+    /// removals, so the server is still there to take them: the caller stops it afterwards.
     pub fn close(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
         self.unwatch();
         let open = self.ptys.registry.close();
         if let Some(client) = self.client.take() {
-            for pty in open {
-                if let Err(e) = client.pty_remove(&pty.dir, &pty.id) {
-                    sleipnir_shell::log::warn(format_args!("couldn't remove terminal {}: {e}", pty.id));
-                }
-            }
+            live_terminals::remove_all(&client, open);
         }
     }
 
@@ -308,8 +309,15 @@ impl Link {
         }
     }
 
+    /// A Retry of `session` that never started: as one that failed ([`Link::retried`]).
+    fn not_retried(&self, sessions: &mut Sessions, flows: &mut Flows, session: &str, why: String) {
+        if self.retried(sessions, flows, session, Some(why)) {
+            self.save(sessions);
+        }
+    }
+
     /// Carries out the view's actions.
-    fn actions(&self, sessions: &mut Sessions, terminals: &mut Terminals, settings: &Settings, skills_dir: &Path) {
+    fn actions(&self, sessions: &mut Sessions, terminals: &mut Terminals, flows: &mut Flows, settings: &Settings, skills_dir: &Path) {
         for action in std::mem::take(&mut sessions.actions) {
             match action {
                 Action::OpenTerminal { session } => self.open_terminal(sessions, terminals, Kind::Shell, &session),
@@ -340,18 +348,37 @@ impl Link {
                     });
                 }
                 Action::Retry { session } => {
-                    let Some(model) = model_of(sessions, settings, &session) else { continue };
-                    let Some((dir, role_prompt)) = retry_inputs(sessions, skills_dir, &session) else { continue };
+                    let inputs = model_of(sessions, settings, &session).zip(retry_inputs(sessions, skills_dir, &session));
+                    let Some((model, (dir, role_prompt))) = inputs else {
+                        self.not_retried(sessions, flows, &session, crate::t!("board.retry.unknown").to_owned());
+                        continue;
+                    };
                     sessions.resumes.prompted(&session);
                     // One whose first prompt was refused gets its role prompt, not "Continue".
                     let unprompted = sessions.saved.flows.iter().any(|f| f.unprompted.contains(&session));
-                    self.call("devflow-retry", move |client, out| {
+                    // An implementer or fix waiting on uncommitted changes is told what it left, read now.
+                    let leftovers = names_leftovers(sessions, flows, &session);
+                    let id = session.clone();
+                    let started = self.try_call("devflow-retry", move |client, out| {
                         let old = session.clone();
-                        control::retry(client, &session, &model, &dir, &role_prompt(), unprompted, |new| {
+                        let first = role_prompt();
+                        let left = if leftovers { crate::flow::worktrees::leftovers(&dir).unwrap_or_default() } else { Vec::new() };
+                        let again = if unprompted {
+                            first.clone()
+                        } else if !left.is_empty() {
+                            prompt::leftovers_prompt(&left)
+                        } else {
+                            prompt::CONTINUE.to_owned()
+                        };
+                        let result = control::retry_with(client, &session, &model, &dir, &first, &again, |new| {
                             out.send(Msg::Replaced { old, new: new.to_owned() });
-                        })?;
+                        });
+                        out.send(Msg::Retried { session, error: result.err().map(|e| e.to_string()) });
                         Ok(())
                     });
+                    if let Err(why) = started {
+                        self.not_retried(sessions, flows, &id, why);
+                    }
                 }
             }
         }
@@ -362,6 +389,14 @@ impl Link {
 fn model_of(sessions: &Sessions, settings: &Settings, session: &str) -> Option<String> {
     let role: Role = sessions.list.get(session)?.role;
     Some(settings.models.get(role).to_owned())
+}
+
+/// Whether a Retry of `session` names the files its worktree left
+/// ([`retry_names_leftovers`](crate::flow::board::retry_names_leftovers)):
+/// a fix's Retry marked its ticket running already, keeping on its board what it was.
+fn names_leftovers(sessions: &Sessions, flows: &Flows, session: &str) -> bool {
+    let before = flows.boards.values().find_map(|b| b.retried.get(session)).map(|(_, before)| before);
+    sessions.saved.flows.iter().any(|f| crate::flow::board::retry_names_leftovers(f, session, before))
 }
 
 /// The role prompt a Retry gives a new session, made on the worker (an implementer's reads the
@@ -380,7 +415,7 @@ pub fn retry_inputs(sessions: &Sessions, skills_dir: &Path, session: &str) -> Op
             return Some((record.dir.clone(), prompt));
         }
         let item = record.ticket.as_deref().and_then(crate::flow::board::Item::parse);
-        let (role, slug, kind, skills) = (record.role, flow.slug.clone(), flow.kind, skills_dir.to_owned());
+        let (role, slug, kind, skills, project) = (record.role, flow.slug.clone(), flow.kind, skills_dir.to_owned(), flow.project.clone());
         let integration = flow.integration_branch.clone().unwrap_or_else(|| format!("devflow/{slug}/integration"));
         let prompt: RolePrompt = match (role, item) {
             (Role::Merger, Some(item)) | (Role::Implementer, Some(item @ crate::flow::board::Item::Ticket(_))) => Box::new(move || {
@@ -393,7 +428,7 @@ pub fn retry_inputs(sessions: &Sessions, skills_dir: &Path, session: &str) -> Op
                 };
                 let tickets = crate::flow::tickets::Tickets::read(&flow_dir.join("issues"));
                 let file = tickets.get(n).map(|t| flow_dir.join("issues").join(&t.file)).unwrap_or_else(|| flow_dir.join("issues"));
-                prompt::implementer_prompt(&names, &file, &branch)
+                prompt::implementer_prompt(&names, &file, &branch, &crate::flow::worktrees::planning_docs(&project, &integration))
             }),
             _ => Box::new(move || prompt::role_prompt_for(role, &skills, &flow_dir, &slug, kind)),
         };
@@ -454,6 +489,11 @@ pub fn drain(link: &mut Link, sessions: &mut Sessions, terminals: &mut Terminals
                 link.save(sessions);
                 link.fetch(new);
             }
+            Msg::Retried { session, error } => {
+                if link.retried(sessions, flows, &session, error) {
+                    link.save(sessions);
+                }
+            }
             Msg::Refused { session, form, message } => {
                 sleipnir_shell::log::warn(format_args!("opencode refused form {form}: {message}"));
                 sessions.form_refused(&session, &form, &message);
@@ -500,7 +540,7 @@ pub fn drain(link: &mut Link, sessions: &mut Sessions, terminals: &mut Terminals
     link.watch(flows);
     if !sessions.actions.is_empty() {
         changed = true;
-        link.actions(sessions, terminals, settings, skills_dir);
+        link.actions(sessions, terminals, flows, settings, skills_dir);
     }
     if !terminals.removals.is_empty() {
         changed = true;

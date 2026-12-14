@@ -4,7 +4,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use sleipnir_devflow::config::Role;
 use sleipnir_devflow::session::prompt::{self, Build};
@@ -49,8 +49,9 @@ fn devflow_board_every_worktree_role_prompt_holds_the_branch_safety_rules() {
 #[test]
 fn devflow_board_the_implementer_prompt_names_its_files_and_branches() {
     let ticket = Path::new("/work/app/.scratch/export-csv/issues/02-add-button.md");
-    let text = prompt::implementer_prompt(&build(), ticket, "devflow/export-csv/t02");
+    let text = prompt::implementer_prompt(&build(), ticket, "devflow/export-csv/t02", &[]);
     assert_rules(&text, "the implementer prompt");
+    assert!(!text.contains("Planning wrote"), "no planning docs, no line:\n{text}");
     for want in [
         "/work/app/.scratch/export-csv/spec.md",
         "/work/app/.scratch/export-csv/issues/02-add-button.md",
@@ -62,6 +63,45 @@ fn devflow_board_the_implementer_prompt_names_its_files_and_branches() {
     ] {
         assert!(text.contains(want), "missing {want:?}:\n{text}");
     }
+}
+
+/// The rule the implementer's and the fix's prompts end their job with: a clean worktree.
+const CLEAN: [&str; 4] = [
+    "leave your worktree clean (`git status` shows nothing)",
+    "`Cargo.lock` in a library, `target/`, `node_modules/`",
+    "to `.gitignore`, in a commit",
+    "Devflow does not merge a worktree with uncommitted or untracked files.",
+];
+
+#[test]
+fn devflow_board_the_implementer_prompt_asks_for_a_clean_worktree() {
+    let ticket = Path::new("/work/app/.scratch/export-csv/issues/02-add-button.md");
+    let text = prompt::implementer_prompt(&build(), ticket, "devflow/export-csv/t02", &[]);
+    for want in CLEAN {
+        assert!(text.contains(want), "missing {want:?}:\n{text}");
+    }
+}
+
+#[test]
+fn devflow_board_the_leftovers_prompt_names_the_files_and_repeats_the_rule() {
+    let files = vec!["Cargo.lock".to_owned(), "my notes.txt".to_owned()];
+    let text = prompt::leftovers_prompt(&files);
+    for want in ["`Cargo.lock`, `my notes.txt`", "`.gitignore` in a commit", "leave `git status` clean", "uncommitted or untracked files"] {
+        assert!(text.contains(want), "missing {want:?}:\n{text}");
+    }
+    assert_ne!(text, prompt::CONTINUE);
+    let many: Vec<String> = (1..=13).map(|n| format!("f{n}.txt")).collect();
+    let text = prompt::leftovers_prompt(&many);
+    assert!(text.contains("`f10.txt` and 3 more") && !text.contains("f11.txt"), "{text}");
+}
+
+#[test]
+fn devflow_board_the_implementer_prompt_names_the_planning_docs_its_worktree_lacks() {
+    let ticket = Path::new("/work/app/.scratch/export-csv/issues/02-add-button.md");
+    let docs = [PathBuf::from("/work/app/GLOSSARY.md"), PathBuf::from("/work/app/docs/adr/0001-csv.md")];
+    let text = prompt::implementer_prompt(&build(), ticket, "devflow/export-csv/t02", &docs);
+    let want = "Planning wrote docs your worktree does not have; read them in the project: /work/app/GLOSSARY.md, /work/app/docs/adr/0001-csv.md. Read them only: do not edit, copy or commit them.\n";
+    assert!(text.contains(want), "missing {want:?}:\n{text}");
 }
 
 #[test]

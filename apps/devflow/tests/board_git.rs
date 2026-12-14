@@ -233,6 +233,55 @@ fn devflow_board_branch_facts_count_commits_ahead_and_see_dirt() {
     assert!(repo.branch_facts(7).is_err(), "no such worktree");
 }
 
+/// An implementer's Idle as the build worker reads it: the branch's facts, the files left.
+fn idle(repo: &Repo, n: u32) -> board::Verdict {
+    board::branch_idle_named(repo.branch_facts(n).unwrap(), &repo.leftovers(n).unwrap())
+}
+
+#[test]
+fn devflow_board_leftovers_an_untracked_cargo_lock_waits_named_until_it_is_ignored() {
+    let fx = fixture("main");
+    let repo = fx.repo();
+    repo.start_build("main").unwrap();
+    let t1 = repo.ticket(1).unwrap();
+    fx.commit(&t1.dir, "lib.rs", "pub fn f() {}\n");
+    std::fs::write(t1.dir.join("Cargo.lock"), "# lock\n").unwrap();
+    let want = board::Verdict { state: TicketState::Waiting, reason: Some("uncommitted changes: Cargo.lock".into()) };
+    assert_eq!(idle(&repo, 1), want, "commits, and an untracked Cargo.lock");
+    // Ignored, in a commit: review, then merged, done.
+    fx.commit(&t1.dir, ".gitignore", "Cargo.lock\n");
+    assert_eq!(repo.leftovers(1).unwrap(), Vec::<String>::new());
+    assert_eq!(idle(&repo, 1), board::Verdict { state: TicketState::Review, reason: None });
+    assert_eq!(board::merge_verdict(&repo.merge(1)).state, TicketState::Done);
+}
+
+#[test]
+fn devflow_board_leftovers_name_paths_with_spaces_renames_and_at_most_ten() {
+    let fx = fixture("main");
+    let repo = fx.repo();
+    repo.start_build("main").unwrap();
+    let t1 = repo.ticket(1).unwrap();
+    fx.commit(&t1.dir, "old name.txt", "o\n");
+    std::fs::write(t1.dir.join("Cargo.lock"), "# lock\n").unwrap();
+    std::fs::write(t1.dir.join("my notes.txt"), "n\n").unwrap();
+    git(&t1.dir, &["mv", "old name.txt", "new name.txt"]);
+    let mut files = repo.leftovers(1).unwrap();
+    files.sort();
+    assert_eq!(files, ["Cargo.lock", "my notes.txt", "new name.txt"], "git's names, spaces kept; a rename by its new name");
+    let reason = idle(&repo, 1).reason.unwrap();
+    assert!(reason.starts_with("uncommitted changes: ") && reason.contains("my notes.txt") && reason.contains("new name.txt"), "{reason}");
+    // Committed: review.
+    git(&t1.dir, &["add", "-A"]);
+    git(&t1.dir, &["commit", "-q", "-m", "all"]);
+    assert_eq!(idle(&repo, 1).state, TicketState::Review);
+    // Thirteen files: ten named, then how many more.
+    for n in 1..=13 {
+        std::fs::write(t1.dir.join(format!("f{n:02}.txt")), "x\n").unwrap();
+    }
+    let reason = idle(&repo, 1).reason.unwrap();
+    assert_eq!(reason, "uncommitted changes: f01.txt, f02.txt, f03.txt, f04.txt, f05.txt, f06.txt, f07.txt, f08.txt, f09.txt, f10.txt and 3 more");
+}
+
 #[test]
 fn devflow_board_the_integration_tip_merged_into_a_ticket_is_not_ahead() {
     let fx = fixture("main");
@@ -616,4 +665,50 @@ fn devflow_board_a_worktree_not_on_its_own_branch_is_never_merged_into_nor_hande
     git(&repo.ticket_dir(2), &["checkout", "-q", "devflow/export-csv/t02"]);
     assert_eq!(repo.merge(1), MergeOutcome::Merged);
     assert_eq!(repo.branch_facts(2), Ok(BranchFacts { ahead: 1, clean: true }));
+}
+
+#[test]
+fn devflow_board_planning_docs_are_the_untracked_or_modified_ones_in_the_project() {
+    let fx = fixture("main");
+    // A committed CONTEXT.md is in every worktree: named only once it is changed.
+    fx.commit(&fx.project, "CONTEXT.md", "ctx\n");
+    let integration = fx.repo().start_build("main").unwrap().integration.branch;
+    let planning_docs = |project: &Path| worktrees::planning_docs(project, &integration);
+    assert!(planning_docs(&fx.project).is_empty(), "none written");
+    std::fs::create_dir_all(fx.project.join("docs/adr")).unwrap();
+    std::fs::write(fx.project.join("docs/adr/0001-csv.md"), "adr\n").unwrap();
+    std::fs::write(fx.project.join("GLOSSARY.md"), "words\n").unwrap();
+    std::fs::write(fx.project.join("NOTES.md"), "not a planning doc\n").unwrap();
+    assert_eq!(planning_docs(&fx.project), vec![fx.project.join("GLOSSARY.md"), fx.project.join("docs/adr/0001-csv.md")]);
+    std::fs::write(fx.project.join("CONTEXT.md"), "ctx, changed\n").unwrap();
+    assert_eq!(
+        planning_docs(&fx.project),
+        vec![fx.project.join("CONTEXT.md"), fx.project.join("GLOSSARY.md"), fx.project.join("docs/adr/0001-csv.md")]
+    );
+    // A deleted one is in no folder to read.
+    std::fs::remove_file(fx.project.join("CONTEXT.md")).unwrap();
+    assert_eq!(planning_docs(&fx.project), vec![fx.project.join("GLOSSARY.md"), fx.project.join("docs/adr/0001-csv.md")]);
+    let plain = Tmp::new();
+    assert!(planning_docs(&plain.0).is_empty(), "not a repo");
+}
+
+#[test]
+fn devflow_board_planning_docs_are_those_the_integration_branch_lacks_staged_or_committed_elsewhere() {
+    let fx = fixture("main");
+    fx.commit(&fx.project, "CONTEXT.md", "ctx\n");
+    let integration = fx.repo().start_build("main").unwrap().integration.branch;
+    let docs = || worktrees::planning_docs(&fx.project, &integration);
+    assert!(docs().is_empty(), "CONTEXT.md is the same on the branch the worktrees are made from");
+    // Staged, not committed: neither untracked nor modified in the user's checkout.
+    std::fs::write(fx.project.join("GLOSSARY.md"), "words\n").unwrap();
+    git(&fx.project, &["add", "GLOSSARY.md"]);
+    assert_eq!(docs(), vec![fx.project.join("GLOSSARY.md")], "a staged doc");
+    // Committed on the branch the user has checked out, which is not the base.
+    git(&fx.project, &["checkout", "-q", "-b", "planning"]);
+    git(&fx.project, &["commit", "-q", "-m", "glossary"]);
+    std::fs::create_dir_all(fx.project.join("docs/adr")).unwrap();
+    fx.commit(&fx.project, "docs/adr/ x.md", "adr\n");
+    std::fs::write(fx.project.join("docs/adr/x .md"), "adr\n").unwrap();
+    let want = ["GLOSSARY.md", "docs/adr/ x.md", "docs/adr/x .md"].map(|p| fx.project.join(p));
+    assert_eq!(docs(), want, "committed off base, and names with spaces at either end");
 }

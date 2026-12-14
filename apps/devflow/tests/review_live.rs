@@ -19,12 +19,13 @@ use fake_api::FakeApi;
 use serde_json::{Value, json};
 use sleipnir_devflow::client::Event;
 use sleipnir_devflow::config::{Role, Settings};
-use sleipnir_devflow::flow::board::Item;
+use sleipnir_devflow::flow::board::{self, Item, Verdict};
 use sleipnir_devflow::flow::doc::{FlowDoc, Status};
 use sleipnir_devflow::flow::worktrees::Repo;
 use sleipnir_devflow::flows::review::{self, Load};
 use sleipnir_devflow::flows::{Action, Flows, Key, Screen, Tab};
 use sleipnir_devflow::live_sessions::{self, Link};
+use sleipnir_devflow::session::hub::Action as SessionAction;
 use sleipnir_devflow::session::saved::{self, FlowRecord, Phase, Saved, SessionRecord, TicketRecord, TicketState};
 use sleipnir_devflow::session::{RunState, Sessions};
 use sleipnir_devflow::terminal::Terminals;
@@ -376,6 +377,88 @@ fn devflow_review_live_close_round_right_after_a_retry_is_refused_until_the_retr
     rig.act(Action::CloseFix(rig.key.clone(), "fix".into()), "the close");
     assert_eq!(rig.state("fix"), TicketState::Done);
     assert_eq!(rig.flows.reviews[&rig.key].error.as_deref(), Some("something else"));
+    rig.link.close();
+}
+
+#[test]
+fn devflow_review_live_a_fix_whose_retry_fails_on_the_server_waits_again_with_its_reason_and_the_error() {
+    let (tmp, api) = (Tmp::new(), FakeApi::new(&[]).with_sessions());
+    let (_dir, mut rig) = reviewed(&tmp, &api);
+    rig.comment(1, "Say two as well.");
+    rig.act(Action::SendToFix(rig.key.clone()), "the fix to start");
+    let fix = rig.of(Role::Fix);
+    rig.run(&fix.id, "succeeded", json!({}));
+    rig.until("the fix waits", |r| r.state("fix") == TicketState::Waiting);
+    rig.settle("the hand-off");
+    let reason = rig.flow().tickets.iter().find(|t| t.id == "fix").unwrap().reason.clone();
+    assert!(reason.is_some());
+    api.set(&format!("GET /api/session/{}", fix.id), 200, json!({ "data": { "id": fix.id } }));
+    api.set("GET /api/session/active", 200, json!({ "data": {} }));
+    api.set(&format!("POST /api/session/{}/prompt", fix.id), 500, json!("overloaded"));
+    rig.flows.actions.push(Action::RetryTicket(rig.key.clone(), "fix".into()));
+    rig.drain();
+    assert_eq!(rig.state("fix"), TicketState::Running, "running from the Retry");
+    // The server refuses the retry's prompt: the round waits again, as before, and says why.
+    rig.until("the failed retry", |r| r.state("fix") == TicketState::Waiting);
+    rig.settle("the failed retry");
+    assert_eq!(rig.flow().tickets.iter().find(|t| t.id == "fix").unwrap().reason, reason);
+    assert!(rig.flows.boards[&rig.key].error.is_some(), "the error is shown: {:?}", rig.flows.boards[&rig.key]);
+    let saved = saved::load(&rig.data.0).unwrap();
+    assert_eq!(saved.flows[0].tickets.iter().find(|t| t.id == "fix").map(|t| t.state), Some(TicketState::Waiting), "flows.json saved");
+    rig.act(Action::CloseFix(rig.key.clone(), "fix".into()), "the close");
+    assert_eq!(rig.state("fix"), TicketState::Done, "the round closes");
+    rig.link.close();
+}
+
+/// A fix round that waits after its fix's hand-off, the server ready for a Retry: the rig, the
+/// fix session and the round's reason.
+fn waiting_fix(tmp: &Tmp, api: &FakeApi) -> (PathBuf, Rig, String, Option<String>) {
+    let (dir, mut rig) = reviewed(tmp, api);
+    rig.comment(1, "Say two as well.");
+    rig.act(Action::SendToFix(rig.key.clone()), "the fix to start");
+    let fix = rig.of(Role::Fix).id;
+    rig.run(&fix, "succeeded", json!({}));
+    rig.until("the fix waits", |r| r.state("fix") == TicketState::Waiting);
+    rig.settle("the hand-off");
+    let reason = rig.flow().tickets.iter().find(|t| t.id == "fix").unwrap().reason.clone();
+    api.set(&format!("GET /api/session/{fix}"), 200, json!({ "data": { "id": fix } }));
+    api.set("GET /api/session/active", 200, json!({ "data": {} }));
+    (dir, rig, fix, reason)
+}
+
+#[test]
+fn devflow_review_live_two_retries_of_a_fix_in_one_frame_keep_what_the_round_was() {
+    let (tmp, api) = (Tmp::new(), FakeApi::new(&[]).with_sessions());
+    let (_dir, mut rig, fix, reason) = waiting_fix(&tmp, &api);
+    api.set(&format!("POST /api/session/{fix}/prompt"), 500, json!("overloaded"));
+    rig.flows.actions.push(Action::RetryTicket(rig.key.clone(), "fix".into()));
+    rig.flows.actions.push(Action::RetryTicket(rig.key.clone(), "fix".into()));
+    rig.drain();
+    let kept = rig.flows.boards[&rig.key].retried.get(&fix).map(|(_, before)| before.state);
+    assert_eq!(kept, Some(TicketState::Waiting), "the first Retry's state is kept");
+    // Both fail on the server: the round waits again, as before.
+    rig.until("the failed retries", |r| r.state("fix") == TicketState::Waiting);
+    rig.settle("the failed retries");
+    assert_eq!(rig.flow().tickets.iter().find(|t| t.id == "fix").unwrap().reason, reason);
+    rig.link.close();
+}
+
+#[test]
+fn devflow_review_live_a_fix_retry_that_never_starts_waits_again_with_its_reason() {
+    let (tmp, api) = (Tmp::new(), FakeApi::new(&[]).with_sessions());
+    let (_dir, mut rig, fix, reason) = waiting_fix(&tmp, &api);
+    // The board marked a Retry, but `flows.json` no longer holds its session: no retry inputs.
+    let before = Verdict { state: TicketState::Waiting, reason: reason.clone() };
+    rig.flows.boards.get_mut(&rig.key).unwrap().retried.insert(fix.clone(), ("fix".into(), before));
+    let flow = &mut rig.sessions.saved.flows[0];
+    board::apply(flow, "fix", Verdict { state: TicketState::Running, reason: None });
+    flow.sessions.retain(|s| s.id != fix);
+    rig.sessions.actions.push(SessionAction::Retry { session: fix.clone() });
+    rig.drain();
+    assert_eq!(rig.state("fix"), TicketState::Waiting, "{:#?}", rig.flow());
+    assert_eq!(rig.flow().tickets.iter().find(|t| t.id == "fix").unwrap().reason, reason);
+    let board = &rig.flows.boards[&rig.key];
+    assert!(board.retried.is_empty() && board.error.is_some(), "{board:?}");
     rig.link.close();
 }
 

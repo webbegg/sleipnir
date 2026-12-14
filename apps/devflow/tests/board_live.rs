@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use fake_api::FakeApi;
@@ -104,7 +105,17 @@ struct Rig {
     settings: Settings,
     data: Tmp,
     key: Key,
+    /// A tick each time a worker sends the link something (the link's waker).
+    wakes: Receiver<()>,
 }
+
+/// How long [`Rig::until`] waits with no worker sending anything before it gives up: a backstop
+/// for a hang, not a budget for the work (a slow machine only makes the workers send later).
+const STALL: Duration = Duration::from_secs(120);
+
+/// How long [`Rig::until`] waits in all, however often the workers send: a backstop for a worker
+/// that never stops sending (a kick loop), under plain `cargo test` too.
+const LIMIT: Duration = Duration::from_secs(600);
 
 impl Rig {
     /// Devflow restarted with `project`'s flow in Build, connected to `api`.
@@ -115,11 +126,18 @@ impl Rig {
     /// Devflow restarted on the data folder `data`, with `flows.json` as `saved`.
     fn restart(api: &FakeApi, project: &Path, data: Tmp, saved: &Saved) -> Rig {
         saved::save(&data.0, saved).unwrap();
-        let mut link = Link::new(Arc::new(|| {}), data.0.clone());
+        let (wake, wakes) = mpsc::channel();
+        let mut link = Link::new(
+            Arc::new(move || {
+                let _ = wake.send(());
+            }),
+            data.0.clone(),
+        );
         let mut sessions = Sessions::default();
         link.connect(&api.url, "pw", &mut sessions);
         let key = (project.to_owned(), SLUG.to_owned());
-        let mut rig = Rig { link, sessions, terminals: Terminals::default(), flows: Flows::default(), settings: Settings::default(), data, key };
+        let mut rig =
+            Rig { link, sessions, terminals: Terminals::default(), flows: Flows::default(), settings: Settings::default(), data, key, wakes };
         rig.drain();
         rig
     }
@@ -129,12 +147,23 @@ impl Rig {
         live_sessions::drain(&mut self.link, &mut self.sessions, &mut self.terminals, &mut self.flows, &self.settings, skills);
     }
 
+    /// Drains until `done`, woken by what the workers send rather than by the clock: it fails only
+    /// when no worker has sent anything for [`STALL`], or after [`LIMIT`] in all. (It also drains
+    /// every 50 ms, for a condition on the fake server's requests, which wake nothing.)
     fn until(&mut self, what: &str, done: impl Fn(&Rig) -> bool) {
-        let until = Instant::now() + Duration::from_secs(20);
-        while !done(self) {
+        let (mut heard, began) = (Instant::now(), Instant::now());
+        loop {
             self.drain();
-            assert!(Instant::now() < until, "timed out waiting for {what}: {:#?} {:?}", self.flow(), self.flows.boards.get(&self.key));
-            std::thread::sleep(Duration::from_millis(10));
+            if done(self) {
+                return;
+            }
+            match self.wakes.recv_timeout(Duration::from_millis(50)) {
+                Ok(()) => heard = Instant::now(),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => panic!("the link is gone, waiting for {what}"),
+            }
+            let stalled = heard.elapsed() >= STALL || began.elapsed() >= LIMIT;
+            assert!(!stalled, "stalled waiting for {what}: {:#?} {:?}", self.flow(), self.flows.boards.get(&self.key));
         }
     }
 
@@ -308,6 +337,39 @@ fn devflow_board_live_an_implementer_idle_with_a_commit_is_merged_and_its_ticket
     let branches = git(&dir, &["for-each-ref", "--format=%(refname:short)", "refs/heads/devflow/"]);
     assert_eq!(branches, "devflow/export-csv/integration");
     assert!(rig.flows.boards[&rig.key].kept.is_empty(), "{:?}", rig.flows.boards[&rig.key].kept);
+    rig.link.close();
+}
+
+#[test]
+fn devflow_board_live_leftovers_an_untracked_cargo_lock_waits_named_and_retry_names_it() {
+    let tmp = Tmp::new();
+    let dir = project(&tmp, &[("01-a.md", "None")]);
+    let api = FakeApi::new(&[]).with_sessions();
+    let mut rig = Rig::new(&api, &dir);
+    rig.start_build();
+    let repo = rig.repo();
+    let s1 = rig.session("t01").id;
+    // The ticket's work is committed, but `cargo test` left an untracked Cargo.lock.
+    commit(&repo.ticket_dir(1), "a.txt", "one\n");
+    std::fs::write(repo.ticket_dir(1).join("Cargo.lock"), "# lock\n").unwrap();
+    rig.run(&s1, "succeeded", json!({}));
+    rig.settle("the hand-off");
+    assert_eq!(rig.state("t01"), (TicketState::Waiting, Some("uncommitted changes: Cargo.lock".into())));
+    // Retry names the file, read again now, and repeats the rule instead of "Continue".
+    std::fs::write(repo.ticket_dir(1).join("my notes.txt"), "n\n").unwrap();
+    api.set(&format!("GET /api/session/{s1}"), 200, json!({ "data": { "id": s1 } }));
+    api.set("GET /api/session/active", 200, json!({ "data": {} }));
+    rig.flows.actions.push(Action::RetryTicket(rig.key.clone(), "t01".into()));
+    rig.drain();
+    let route = format!("POST /api/session/{s1}/prompt");
+    rig.until("the retry's prompt", |_| api.routes().iter().filter(|r| **r == route).count() == 2);
+    let text = body(&api, &route)["text"].as_str().unwrap().to_owned();
+    assert!(text.contains("`Cargo.lock`, `my notes.txt`") && text.contains("`.gitignore`") && text.contains("`git status` clean"), "{text}");
+    // The agent ignores it in a commit: its next Idle reviews and merges.
+    commit(&repo.ticket_dir(1), ".gitignore", "Cargo.lock\nmy notes.txt\n");
+    rig.run(&s1, "succeeded", json!({}));
+    rig.settle("the merge");
+    assert_eq!(rig.state("t01").0, TicketState::Done);
     rig.link.close();
 }
 

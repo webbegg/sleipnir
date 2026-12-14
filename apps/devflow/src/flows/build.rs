@@ -61,6 +61,9 @@ pub struct Board {
     pub since: BTreeMap<String, u64>,
     /// A fixed "now" (Unix ms), for scenes; `None` reads the clock.
     pub clock: Option<u64>,
+    /// The fix rounds a Retry marked running, by the retried session: the round and what it was
+    /// before, to go back to if the Retry fails on the server.
+    pub retried: BTreeMap<String, (String, Verdict)>,
 }
 
 impl Board {

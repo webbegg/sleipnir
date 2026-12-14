@@ -21,7 +21,7 @@ use crate::config::{self, Role, Settings};
 use crate::flow::board::{self, Facts, Gate, Handoff, Item, MergeOutcome, Verdict};
 use crate::flow::new::flow_dir;
 use crate::flow::tickets::Tickets;
-use crate::flow::worktrees::Repo;
+use crate::flow::worktrees::{self, Repo};
 use crate::flow::{build_files, store};
 use crate::flows::build::{self, Act, Cycle, How, Idle, IdleOutcome, Msg, TicketHandoff, take_cycle};
 use crate::flows::{Flows, Key, flow_of, flow_of_mut};
@@ -123,7 +123,12 @@ pub fn cycle(client: &Client, env: &Env, cycle: Cycle, send: &dyn Fn(Msg)) {
 fn idle_outcome(repo: &Repo, dir: &Path, tickets: &Tickets, idle: &Idle, error: &dyn Fn(String)) -> Result<IdleOutcome, String> {
     let item = Item::parse(&idle.ticket).ok_or_else(|| t!("board.git.bad_name", name = idle.ticket))?;
     match board::handoff(idle.role) {
-        Some(Handoff::Branch) => repo.branch_facts(item).map(|f| IdleOutcome::Branch(board::branch_idle(f))).map_err(|e| e.to_string()),
+        Some(Handoff::Branch) => {
+            let facts = repo.branch_facts(item).map_err(|e| e.to_string())?;
+            // A worktree that is not clean waits naming what it left.
+            let leftovers = if facts.clean { Vec::new() } else { repo.leftovers(item).map_err(|e| e.to_string())? };
+            Ok(IdleOutcome::Branch(board::branch_idle_named(facts, &leftovers)))
+        }
         Some(Handoff::Merger) => {
             let verdict = board::merger_idle(repo.merger_facts(item).map_err(|e| e.to_string())?);
             // A fix has no ticket file to mark.
@@ -236,7 +241,8 @@ fn start_implementer(client: &Client, env: &Env, repo: &Repo, key: &Key, dir: &P
     send(Msg::Session { key: key.clone(), record });
     let integration = repo.integration_branch();
     let ticket_file = dir.join("issues").join(file.unwrap_or_default());
-    let text = prompt::implementer_prompt(&names(env, dir, key, &integration), &ticket_file, &worktree.branch);
+    let docs = worktrees::planning_docs(&key.0, &integration);
+    let text = prompt::implementer_prompt(&names(env, dir, key, &integration), &ticket_file, &worktree.branch, &docs);
     if let Err(e) = client.prompt(&session, &env.implementer_model, &text) {
         fail(Some(session), e.to_string());
     }
@@ -372,12 +378,18 @@ impl Link {
                 match flow_of(&sessions.saved, &key).and_then(|f| board::retry_session(f, &ticket)) {
                     Some(session) => match board::may_retry(&sessions.saved.flows, at, &session.id) {
                         Ok(()) => {
-                            sessions.actions.push(SessionAction::Retry { session: session.id.clone() });
+                            let session = session.id.clone();
+                            sessions.actions.push(SessionAction::Retry { session: session.clone() });
                             // A fix round runs again from now, as when its session is started: so
                             // "Close round" is refused until the retried agent goes Idle again.
+                            // What it was is kept, to go back to if the Retry fails ([`Link::retried`]);
+                            // a second Retry in the same frame keeps the first's.
                             if matches!(Item::parse(&ticket), Some(Item::Fix(_)))
                                 && let Some(flow) = flow_of_mut(&mut sessions.saved, &key)
+                                && let Some(before) = flow.tickets.iter().find(|t| t.id == ticket)
                             {
+                                let before = Verdict { state: before.state, reason: before.reason.clone() };
+                                board.retried.entry(session).or_insert((ticket.clone(), before));
                                 board::apply(flow, &ticket, Verdict { state: TicketState::Running, reason: None });
                                 saved = true;
                             }
@@ -396,6 +408,24 @@ impl Link {
             }
         }
         self.kick(sessions, flows, &key, settings, skills_dir) | saved
+    }
+
+    /// A Retry of `session` ended, with the server's `error` if it failed (D26). A fix round the
+    /// Retry marked running, and still running, goes back to what it was (waiting with its reason:
+    /// nothing runs behind it), the error on its board. Whether `flows.json` changed.
+    pub(super) fn retried(&self, sessions: &mut Sessions, flows: &mut Flows, session: &str, error: Option<String>) -> bool {
+        if let Some(error) = &error {
+            sleipnir_shell::log::warn(format_args!("opencode: retry of {session}: {error}"));
+        }
+        let found = flows.boards.iter_mut().find_map(|(key, board)| board.retried.remove(session).map(|r| (key.clone(), board, r)));
+        let (Some(error), Some((key, board, (ticket, before)))) = (error, found) else { return false };
+        board.error = Some(error);
+        let Some(flow) = flow_of_mut(&mut sessions.saved, &key) else { return false };
+        if !flow.tickets.iter().any(|t| t.id == ticket && t.state == TicketState::Running) {
+            return false;
+        }
+        board::apply(flow, &ticket, before);
+        true
     }
 
     /// The flows in Build a restore found (S10): each gets its board, and one whose build started

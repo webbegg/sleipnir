@@ -266,6 +266,8 @@ fn devflow_triage_the_planning_prompt_holds_each_rule_with_absolute_paths() {
         "/p/.scratch/export-csv/issues/NN-<slug>.md",
         "Phase 0 (Setup) is skipped",
         "Write every ticket in to-tickets' local template exactly: a `# NN: <title>` heading and the bold `**What to build:**`, `**Blocked by:**` and `**Status:** ready-for-agent` lines, each starting its own line; devflow reads them to order the build",
+        "The `**Blocked by:**` value is the blocking tickets' two-digit numbers separated by commas (`01, 02`), or `None`; nothing else: no titles, no notes in parentheses, no prose",
+        "A blocker outside the flow's tickets may be written in its own words: devflow shows it as a warning and keeps the ticket blocked",
         "Every question to the user goes through the question tool, one round per form",
         "grill rounds, route approval, ticket quiz",
         "Never ask the user to run /new or /compact",

@@ -65,7 +65,15 @@ fn devflow_review_code_review_prompt_passes_flow_md_as_the_spec_on_a_bug_route()
 #[test]
 fn devflow_review_fix_prompt_names_the_comments_file_and_its_branch() {
     let comments = format!("{FLOW_DIR}/review-comments-2.md");
-    let text = prompt::fix_prompt(&build(), Path::new(&comments), "devflow/export-csv/fix-2");
+    let text = prompt::fix_prompt(&build(), Path::new(&comments), "devflow/export-csv/fix-2", &[]);
+    assert!(!text.contains("Planning wrote"), "no planning docs, no line:\n{text}");
+    let with = prompt::fix_prompt(&build(), Path::new(&comments), "devflow/export-csv/fix-2", &[PathBuf::from("/work/app/CONTEXT.md")]);
+    assert_holds(
+        &with,
+        &[
+            "Planning wrote docs your worktree does not have; read them in the project: /work/app/CONTEXT.md. Read them only: do not edit, copy or commit them.\n",
+        ],
+    );
     assert_holds(
         &text,
         &[
@@ -77,6 +85,9 @@ fn devflow_review_fix_prompt_names_the_comments_file_and_its_branch() {
             "`devflow/export-csv/integration`",
             "Address each comment",
             "merge the integration tip in",
+            "leave your worktree clean (`git status` shows nothing)",
+            "to `.gitignore`, in a commit",
+            "Devflow does not merge a worktree with uncommitted or untracked files.",
         ],
     );
     assert_holds(&text, &RULES);

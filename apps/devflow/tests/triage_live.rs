@@ -296,6 +296,47 @@ fn devflow_triage_live_resume_goes_by_the_flow_md() {
 }
 
 #[test]
+fn devflow_triage_live_a_resume_that_panics_fails_with_a_reason() {
+    let tmp = Tmp::new();
+    let dir = project(&tmp);
+    let key = (dir.clone(), "nope".to_owned());
+    let api = server();
+    // The first message panics, inside the worker's work: what is sent after it is kept.
+    let first = std::sync::atomic::AtomicBool::new(true);
+    let sent = collect(&api, |send| {
+        let panicky = |m: Msg| {
+            assert!(!first.swap(false, Ordering::SeqCst), "send panics once");
+            send(m);
+        };
+        resume(&api.client, &plan(), key.clone(), &panicky);
+    });
+    assert!(matches!(&sent[..], [(Msg::ResumeFailed(failed, why), _)] if *failed == key && why.contains("nope")), "{sent:?}");
+}
+
+#[test]
+fn devflow_triage_live_two_resumes_of_one_flow_in_one_frame_start_one_planning_session() {
+    let tmp = Tmp::new();
+    let dir = project(&tmp);
+    let key = (dir.clone(), "export-csv".to_owned());
+    flow_file(&dir, ROUTING);
+    let api = server();
+    let mut rig = Rig::new(&api);
+    rig.flows.actions.push(Action::Resume(key.clone()));
+    rig.flows.actions.push(Action::Resume(key.clone()));
+    rig.drain();
+    assert!(rig.flows.resume_running.contains(&key), "pending while its worker runs");
+    rig.until("the planning session", |r| !r.sessions.saved.flows.is_empty());
+    for _ in 0..15 {
+        std::thread::sleep(Duration::from_millis(20));
+        rig.drain();
+    }
+    assert_eq!(session_posts(&api), 1, "{:?}", api.routes());
+    assert_eq!(rig.sessions.saved.flows[0].sessions.len(), 1);
+    assert!(rig.flows.resume_running.is_empty(), "cleared once it is applied");
+    rig.link.close();
+}
+
+#[test]
 fn devflow_triage_live_resume_without_a_base_branch_refuses_and_stores_nothing() {
     let tmp = Tmp::new();
     let dir = project(&tmp);

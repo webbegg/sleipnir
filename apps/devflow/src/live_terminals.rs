@@ -7,8 +7,8 @@
 use std::path::PathBuf;
 
 use crate::live_sessions::Msg;
-use crate::terminal::Kind;
 use crate::terminal::open::{self, Registry, Request};
+use crate::terminal::{Kind, Pty};
 use crate::{client::Client, client::pty::PtyCreate, t};
 
 /// What opening a terminal needs, and the PTYs that are open.
@@ -45,6 +45,35 @@ impl Ptys {
             }
         };
         Ok(Request { session: session.to_owned(), kind, dir, create })
+    }
+}
+
+/// Removes each PTY in `open` from the server (the app closes, S12), all at once, each on its own
+/// thread: the wait is one removal's timeout ([`crate::client::pty::REMOVE_TIMEOUT`]) in all, not
+/// one per PTY. A thread that cannot be made removes its PTY on this one.
+pub fn remove_all(client: &Client, open: Vec<Pty>) {
+    std::thread::scope(|scope| {
+        for pty in &open {
+            let worker = client.clone();
+            let spawned = std::thread::Builder::new().name("devflow-pty-remove".to_owned()).spawn_scoped(scope, move || remove(&worker, pty));
+            if spawned.is_err() {
+                remove(client, pty);
+            }
+        }
+    });
+}
+
+/// Removes `pty`; a failure is logged, and so is a panic, caught: [`remove_all`]'s scope would
+/// raise it again in `Link::close`, at shutdown.
+fn remove(client: &Client, pty: &Pty) {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| client.pty_remove(&pty.dir, &pty.id))) {
+        Ok(Ok(_)) => {}
+        Ok(Err(e)) => sleipnir_shell::log::warn(format_args!("couldn't remove terminal {}: {e}", pty.id)),
+        Err(panic) => {
+            let thread = std::thread::current();
+            let why = sleipnir_shell::log::panic_message(thread.name(), None, panic.as_ref());
+            sleipnir_shell::log::warn(format_args!("couldn't remove terminal {}: {why}", pty.id));
+        }
     }
 }
 

@@ -30,7 +30,8 @@
 //! - `DEVFLOW_E2E_ROOT=<dir>`: where the run's folder `<unix-seconds>/` is made (default
 //!   `$TMPDIR/devflow-e2e`). It holds `repo/`, `data/`, `config/` and `out/`.
 //! - `DEVFLOW_E2E_OPENCODE=<path>`: the opencode binary (default `~/.opencode/bin/opencode`).
-//! - `DEVFLOW_E2E_SKILLS=<dir>`: the marcsh-matt skills folder (default Devflow's).
+//! - `DEVFLOW_E2E_SKILLS=<dir>`: the marcsh-matt skills folder (default Devflow's,
+//!   `~/.marcsh/packs/webbegg/marcsh-matt/skills`). Without one there, the connect phase stops.
 //! - `DEVFLOW_E2E_MODEL=<provider/model>`: one model for every role (default
 //!   `claude-agent/haiku` for research, fix and retro, `claude-agent/sonnet` for the rest).
 //! - `DEVFLOW_E2E_REVIEW=comment|none`: `comment` (the default) adds one line comment on the
@@ -62,7 +63,6 @@ use std::path::Path;
 use std::time::Duration;
 
 use rune::TextEdit;
-use sleipnir_devflow::Conn;
 use sleipnir_devflow::config::Role;
 use sleipnir_devflow::flow::review::fix_item;
 use sleipnir_devflow::flow::{board, triage};
@@ -70,6 +70,7 @@ use sleipnir_devflow::flows::review::{self, Load};
 use sleipnir_devflow::flows::{Action, Screen};
 use sleipnir_devflow::session::RunState;
 use sleipnir_devflow::session::saved::{Phase, TicketState};
+use sleipnir_devflow::{Conn, Problem};
 use sleipnir_editor::diff::{LineRange, LineRef, Side};
 
 use fixture::{git, knob};
@@ -142,6 +143,9 @@ fn connect(rig: &mut Rig) -> Result<(), Stopped> {
         let st = state(rt);
         match &st.conn {
             Some(Conn::Connected { version, address }) => Check::Done(format!("opencode {version} at {address}")),
+            Some(Conn::Problem(Problem::MissingSkills { path })) => {
+                Check::Stop(format!("there is no skills folder at {}: set DEVFLOW_E2E_SKILLS to the marcsh-matt skills folder", path.display()))
+            }
             Some(Conn::Problem(p)) => Check::Stop(format!("a startup check failed: {p:?}")),
             Some(Conn::Stopped { tail }) => Check::Stop(format!("opencode stopped: {}", report::short(tail, 600))),
             _ => Check::Wait,

@@ -130,7 +130,18 @@ fn start_planning(client: &Client, plan: &Plan, planning: Planning, send: &dyn F
 /// The base branch is found as the new-flow form finds it; with none (no origin HEAD and a
 /// detached HEAD, or not a repo), Resume refuses with the form's reason rather than record the
 /// flow with an empty base, which Build and its base check could not use.
+///
+/// A panic in it is a Resume that failed, said so, so the flow's Resume is not left running for
+/// good (the worker has no other guard).
 pub fn resume(client: &Client, plan: &Plan, key: Key, send: &dyn Fn(Msg)) {
+    let slug = key.1.clone();
+    let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| resume_unguarded(client, plan, key.clone(), send)));
+    if ran.is_err() {
+        send(Msg::ResumeFailed(key, t!("flows.error.resume_stopped", slug = slug)));
+    }
+}
+
+fn resume_unguarded(client: &Client, plan: &Plan, key: Key, send: &dyn Fn(Msg)) {
     let path = flow_dir(&key.0, &key.1).join("FLOW.md");
     let read = match store::read(&path) {
         Ok(read) => read,
@@ -233,7 +244,10 @@ impl Link {
                     flows.form.failed(Field::Form, why);
                 }
             }
+            // One Resume worker per flow at a time: a second would start a second planning session.
+            Action::Resume(key) if flows.resume_running.contains(&key) => {}
             Action::Resume(key) => {
+                flows.resume_running.insert(key.clone());
                 let plan = plan.clone();
                 let worker_key = key.clone();
                 let started = self.try_call("devflow-resume-flow", move |client, out| {
@@ -244,6 +258,7 @@ impl Link {
                 });
                 if let Err(why) = started {
                     flows.resuming.remove(&key);
+                    flows.resume_running.remove(&key);
                     flows.error = Some(why);
                 }
             }

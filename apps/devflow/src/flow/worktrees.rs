@@ -296,6 +296,12 @@ impl Repo {
         Ok(BranchFacts { ahead, clean })
     }
 
+    /// The files the item's worktree has left uncommitted (untracked ones too), as git names
+    /// them: see [`leftovers`]. What an implementer's (or fix's) Idle names when it waits.
+    pub fn leftovers(&self, item: impl Into<Item>) -> Result<Vec<String>> {
+        leftovers(&self.ticket_dir(item.into()))
+    }
+
     /// What a merger's Idle reads: whether the item's branch is merged into integration, and
     /// whether the integration worktree is clean, with no `MERGE_HEAD` left.
     pub fn merger_facts(&self, item: impl Into<Item>) -> Result<MergerFacts> {
@@ -493,6 +499,59 @@ fn resolve(path: &Path) -> PathBuf {
     }
 }
 
+// --- planning docs ---
+
+/// The docs planning may write at the project root beside its flow folder (S7): a glossary, a
+/// context file and ADRs.
+const PLANNING_DOCS: [&str; 3] = ["GLOSSARY.md", "CONTEXT.md", "docs/adr"];
+
+/// The planning docs in `project`'s own checkout that a worktree made from branch `from` (the
+/// integration branch: every ticket and fix worktree starts at its tip) lacks or has otherwise:
+/// the untracked ones (not ignored), and those that differ from `from` (staged, modified, or
+/// committed on the branch the user has checked out), not deleted, as absolute paths, sorted.
+/// Empty when there are none, or when git cannot tell (the prompts then name none); only the
+/// untracked ones when `from` cannot be read. Blocks on `git`: call it from a worker.
+pub fn planning_docs(project: &Path, from: &str) -> Vec<PathBuf> {
+    let git = |args: &[&str]| {
+        let git = args.iter().fold(Git { dir: project.to_owned(), args: Vec::new() }, |git, arg| git.a(arg));
+        PLANNING_DOCS.iter().fold(git.a("--"), |git, doc| git.a(doc))
+    };
+    // `-z` lists, as git wrote them: a name's spaces are kept. `--relative`: the diff's paths, like
+    // `ls-files`', are from `project` (a subfolder of its repo, maybe).
+    let Ok(mut out) = git(&["ls-files", "-z", "--others", "--exclude-standard"]).raw() else { return Vec::new() };
+    if let Ok(differ) = git(&["diff", "-z", "--name-only", "--relative", "--diff-filter=d", &format!("refs/heads/{from}")]).raw() {
+        out.push_str(&differ);
+    }
+    let mut docs: Vec<PathBuf> = out.split('\0').filter(|p| !p.is_empty()).map(|p| project.join(p)).filter(|p| p.is_file()).collect();
+    docs.sort();
+    docs.dedup();
+    docs
+}
+
+/// The paths `git status` lists in the worktree `dir`: modified, staged, deleted and untracked
+/// (an untracked folder as one `dir/`), in git's order, from the worktree's top. Read with `-z`
+/// as git wrote them, so a name's spaces are kept and nothing is quoted; a rename or copy is
+/// named by its new path. Blocks on `git`: call it from a worker.
+pub fn leftovers(dir: &Path) -> Result<Vec<String>> {
+    if !dir.is_dir() {
+        return Err(GitError(crate::t!("board.git.no_worktree", path = dir.display())));
+    }
+    let out = Git { dir: dir.to_owned(), args: Vec::new() }.a("status").a("--porcelain").a("-z").a("--untracked-files=normal").raw()?;
+    let mut files = Vec::new();
+    let mut entries = out.split('\0');
+    while let Some(entry) = entries.next() {
+        // `XY <path>`; a rename or copy (`R`, `C` in X) is followed by its old path.
+        let (Some(status), Some(path)) = (entry.get(..2), entry.get(3..)) else { continue };
+        if status.starts_with(['R', 'C']) {
+            entries.next();
+        }
+        if !path.is_empty() {
+            files.push(path.to_owned());
+        }
+    }
+    Ok(files)
+}
+
 // --- running git ---
 
 /// What a `git` call said.
@@ -574,6 +633,7 @@ impl Git {
         }
         let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
         let message = if stderr.trim().is_empty() { stdout.trim() } else { stderr.trim() };
-        Err(GitError(crate::t!("board.git.failed", command = "diff", message = message)))
+        let command = self.args.first().map(|a| a.to_string_lossy().into_owned()).unwrap_or_default();
+        Err(GitError(crate::t!("board.git.failed", command = command, message = message)))
     }
 }

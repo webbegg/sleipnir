@@ -157,6 +157,9 @@ pub struct Flows {
     /// The flows devflow does not know whose Resume is in flight: a second press is ignored until
     /// the worker's result is applied or fails.
     pub resuming: BTreeSet<Key>,
+    /// The flows whose Resume worker the live side started and whose result is not applied yet:
+    /// another `Action::Resume` of one (however it was asked) starts nothing.
+    pub resume_running: BTreeSet<Key>,
     /// The research and planning sessions whose Idle was handed off (S5, S7): a second Idle of one
     /// (a resync) is not read again, and what was read applies only while the session is here,
     /// until it runs again (a steer, a Retry).
