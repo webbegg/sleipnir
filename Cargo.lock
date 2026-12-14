@@ -4076,6 +4076,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sleipnir-cards"
+version = "0.1.0"
+dependencies = [
+ "rune",
+ "serde",
+ "serde_json",
+ "sleipnir-ui",
+]
+
+[[package]]
 name = "sleipnir-chat"
 version = "0.1.0"
 dependencies = [
