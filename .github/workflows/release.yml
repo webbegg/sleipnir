@@ -1,12 +1,10 @@
 name: release
 
 # Publishes a GitHub release when a `vX.Y.Z` tag is pushed, with that version's
-# CHANGELOG.md section as its notes (scripts/release-notes.py) and the desktop
-# app as a universal, ad-hoc-signed .app zip (scripts/bundle-macos.py). The
-# steps to cut a release are in CONTRIBUTING.md.
-#
-# Only a tag runs it: the universal release build is too slow for PRs, where
-# CI's template job covers the bundler with a debug build.
+# CHANGELOG.md section as its notes (scripts/release-notes.py). The steps to cut
+# a release are in CONTRIBUTING.md. Nothing is built here: the desktop app's
+# universal zip is built on a maintainer's Mac and attached afterwards
+# (scripts/release-app.py), since a hosted macOS runner took most of an hour.
 
 on:
   push:
@@ -20,15 +18,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Builds with no write access; the release job, which has it, builds nothing.
-  bundle:
-    runs-on: macos-15
-    # Two cold release builds of Rune, one per architecture. No cache: a
-    # release is built from scratch.
-    timeout-minutes: 90
-    env:
-      CARGO_TERM_COLOR: always
-      MACOSX_DEPLOYMENT_TARGET: "11.0"
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # To create the release.
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,59 +40,8 @@ jobs:
             exit 1
           fi
 
-      - name: Toolchain
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin
-
-      # The workspace version is the tag's (CONTRIBUTING.md): checked before
-      # the long build, as the app and its zip are named by it.
-      - name: The version is the tag's
-        run: |
-          version=$(cargo metadata --no-deps --format-version 1 --locked --manifest-path apps/desktop/Cargo.toml \
-            | python3 -c 'import json, sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "sleipnir-desktop"))')
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::$GITHUB_REF_NAME is not the workspace version, $version"
-            exit 1
-          fi
-
-      - name: Bundle
-        run: python3 scripts/bundle-macos.py apps/desktop --universal --locked --out "$RUNNER_TEMP/bundle"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: macos-app
-          path: ${{ runner.temp }}/bundle/*.zip
-          if-no-files-found: error
-          retention-days: 7
-
-  release:
-    needs: bundle
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      # To create the release.
-      contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      - name: The tag is on main
-        run: |
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not on main"
-            exit 1
-          fi
-
       - name: Notes
         run: python3 scripts/release-notes.py "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: macos-app
-          path: ${{ runner.temp }}/assets
 
       # The release attaches to wherever the tag points when it is created, so a
       # tag moved since this run started (force-pushed) is refused rather than
@@ -113,5 +57,4 @@ jobs:
           fi
           gh release create "$GITHUB_REF_NAME" --verify-tag \
             --title "Sleipnir $GITHUB_REF_NAME" \
-            --notes-file "$RUNNER_TEMP/notes.md" \
-            "$RUNNER_TEMP"/assets/*.zip
+            --notes-file "$RUNNER_TEMP/notes.md"

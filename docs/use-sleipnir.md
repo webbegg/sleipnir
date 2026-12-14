@@ -113,5 +113,5 @@ the version therefore bumps the template's tag too, and any doc line naming a ta
 release includes the template (0.3.0), the docs generate it from `--branch main`; that release
 switches them to its `--tag`. `scripts/try-template.py` renders the
 template and builds, tests and bundles it against the checkout; CI's `template` job runs it on
-every PR. The release workflow bundles the desktop app (`--universal`) and attaches the zip to
-the release; it runs only on a tag, not on PRs.
+every PR. The desktop app's universal zip is built on a Mac and attached to each release by
+`scripts/release-app.py` (CONTRIBUTING.md), not in CI.

@@ -18,7 +18,8 @@ anything; [ROADMAP.md](ROADMAP.md) says what each version brings.
   (`--universal` for Apple silicon and Intel). The bundle id is `[package.metadata.sleipnir]
   bundle-id`; the template ships the script and asks for its prefix.
 - **The desktop app in each release**, as `sleipnir-X.Y.Z-macos-universal.zip`. It isn't
-  signed by an Apple Developer ID or notarized yet: macOS asks once before it opens.
+  signed by an Apple Developer ID or notarized yet: macOS asks once before it opens. A
+  maintainer builds it from the tag and attaches it (`scripts/release-app.py`).
 
 ## [0.1.0] - 2026-12-14
 
