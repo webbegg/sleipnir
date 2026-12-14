@@ -114,4 +114,4 @@ release includes the template (0.3.0), the docs generate it from `--branch main`
 switches them to its `--tag`. `scripts/try-template.py` renders the
 template and builds, tests and bundles it against the checkout; CI's `template` job runs it on
 every PR. The release workflow bundles the desktop app (`--universal`) and attaches the zip to
-the release; a PR changing it or the bundler builds the zip without releasing.
+the release; it runs only on a tag, not on PRs.

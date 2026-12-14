@@ -5,24 +5,19 @@ name: release
 # app as a universal, ad-hoc-signed .app zip (scripts/bundle-macos.py). The
 # steps to cut a release are in CONTRIBUTING.md.
 #
-# A PR changing this workflow or the bundler builds the zip too (a dry run):
-# nothing is released.
+# Only a tag runs it: the universal release build is too slow for PRs, where
+# CI's template job covers the bundler with a debug build.
 
 on:
   push:
     tags: ["v*"]
-  pull_request:
-    paths:
-      - .github/workflows/release.yml
-      - scripts/bundle-macos.py
 
 permissions:
   contents: read
 
 concurrency:
   group: release-${{ github.ref }}
-  # A PR's newer push replaces its dry run; a release is never cut short.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
   # Builds with no write access; the release job, which has it, builds nothing.
@@ -44,7 +39,6 @@ jobs:
       # Only main is checked by CI on push and protected, so a tag elsewhere
       # (a branch, a fork's commit) is refused.
       - name: The tag is on main
-        if: github.event_name == 'push'
         run: |
           if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
             echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not on main"
@@ -59,7 +53,6 @@ jobs:
       # The workspace version is the tag's (CONTRIBUTING.md): checked before
       # the long build, as the app and its zip are named by it.
       - name: The version is the tag's
-        if: github.event_name == 'push'
         run: |
           version=$(cargo metadata --no-deps --format-version 1 --locked --manifest-path apps/desktop/Cargo.toml \
             | python3 -c 'import json, sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "sleipnir-desktop"))')
@@ -80,7 +73,6 @@ jobs:
 
   release:
     needs: bundle
-    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
