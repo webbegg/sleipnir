@@ -14,6 +14,8 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(unix)]
+pub mod host;
 mod view;
 
 use rune::El;
@@ -141,11 +143,21 @@ pub struct State {
     /// The Option key is Alt for the program (applied to keys in a later task; held, not
     /// persisted, for now).
     pub option_as_alt: bool,
+    /// Where live panes run. Closed until the app opens it in a live run (panes, next task),
+    /// so nothing spawns under tests, `check_scenes` or `--snap`.
+    #[cfg(unix)]
+    pub host: host::Host,
 }
 
 impl Default for State {
     fn default() -> Self {
-        State { tabs: vec![Tab::new()], current: 0, option_as_alt: true }
+        State {
+            tabs: vec![Tab::new()],
+            current: 0,
+            option_as_alt: true,
+            #[cfg(unix)]
+            host: host::Host::default(),
+        }
     }
 }
 
@@ -174,6 +186,10 @@ impl Feature<App> for Flockr {
                 .keybind("mod+t")
                 .section("view"),
         );
+        // Closing the main window or quitting ends every terminal's group, at most 3 s; a
+        // second run, with nothing left, returns at once.
+        #[cfg(unix)]
+        b.add_close("flockr.host", |s: &mut App| s.kernel.slots.get_mut(&STATE).host.close_all());
     }
 }
 

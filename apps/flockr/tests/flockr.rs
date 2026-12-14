@@ -66,6 +66,14 @@ fn flockr_terminal_is_open_at_launch() {
     assert_eq!((st.tabs.len(), st.current), (1, 0));
 }
 
+/// The app's pane host stays closed headless: tests and scenes start no process.
+#[cfg(unix)]
+#[test]
+fn flockr_host_is_closed_in_a_headless_app() {
+    let rt = flockr();
+    assert_eq!(rt.state.kernel.slots.get(&STATE).host.gate(), sleipnir_flockr::host::Gate::Closed);
+}
+
 /// `mod+1` picks the first settings page in its settings window and does nothing in the main one.
 #[test]
 fn flockr_settings_page_keys_leave_mod_1_to_the_main_window() {

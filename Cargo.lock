@@ -4132,8 +4132,10 @@ dependencies = [
 name = "sleipnir-flockr"
 version = "0.1.0"
 dependencies = [
+ "alacritty_terminal",
  "rune",
  "rune-i18n",
+ "rustix 1.1.6",
  "sleipnir-kernel",
  "sleipnir-shell",
  "sleipnir-terminal",

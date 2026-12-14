@@ -26,12 +26,14 @@ real data folder.
 | `sleipnir.json` | The `shell` window and the `settings` window; `id` `flockr` names the data folder |
 | `src/lib.rs` | `DEF`, the `Flockr` feature and its `STATE` slot (tabs and panes), New Tab, the settings page and the `split` and `settings` scenes |
 | `src/view.rs` | The terminal view: the current tab's panes side by side |
+| `src/host/` | The local pane host (Unix): programs on PTYs with herdr-shaped addresses, a `Source` per terminal, exit events, and process-group teardown (HUP, KILL after 2 s; quit in at most 3 s). Closed unless the run is live, so tests and `--snap` start nothing |
 | `locales/` | Its strings (English only) |
 
 ## Tests
 
 `tests/flockr.rs` runs the app headless. `tests/goldens.rs` draws the start and every scene,
 dark and light (`goldens_flockr`), and `tests/snap.rs` checks that `--snap` writes nothing.
+`tests/host.rs` runs `/bin/sh` programs on real PTYs through the host (`scripts/check flockr_host`).
 
 ```sh
 scripts/check flockr
