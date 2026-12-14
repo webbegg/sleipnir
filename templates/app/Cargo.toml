@@ -1,0 +1,65 @@
+[package]
+name = "{{project-name}}"
+description = "{{title}}, an app on the Sleipnir shell"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "{{project-name}}"
+path = "src/main.rs"
+
+# A workspace of its own, not a member of one around it.
+[workspace]
+
+# Sleipnir by release tag. To move to a newer release, change every `tag`, then
+# copy that release's Rune `rev` (below and in [patch.crates-io]) and its
+# rust-toolchain.toml: they must match the release's own.
+[dependencies]
+sleipnir-kernel = { git = "https://github.com/webbegg/sleipnir", tag = "v0.1.0" }
+sleipnir-shell = { git = "https://github.com/webbegg/sleipnir", tag = "v0.1.0" }
+sleipnir-ui = { git = "https://github.com/webbegg/sleipnir", tag = "v0.1.0" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "89c91cda6bd59ccaf5dc0c180d8d08222ed9cef9" }
+rune-i18n = { git = "https://github.com/anomalyco/rune", rev = "89c91cda6bd59ccaf5dc0c180d8d08222ed9cef9" }
+
+[build-dependencies]
+rune-i18n = { git = "https://github.com/anomalyco/rune", rev = "89c91cda6bd59ccaf5dc0c180d8d08222ed9cef9", features = ["codegen"] }
+
+[dev-dependencies]
+sleipnir-shell = { git = "https://github.com/webbegg/sleipnir", tag = "v0.1.0", features = ["testing"] }
+
+# Rune's vendored forks. Cargo takes patches only from the top-level project, so
+# Sleipnir's own can't reach this app: it repeats them, on the same rev.
+[patch.crates-io]
+winit = { git = "https://github.com/anomalyco/rune", rev = "89c91cda6bd59ccaf5dc0c180d8d08222ed9cef9" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "89c91cda6bd59ccaf5dc0c180d8d08222ed9cef9" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "89c91cda6bd59ccaf5dc0c180d8d08222ed9cef9" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "89c91cda6bd59ccaf5dc0c180d8d08222ed9cef9" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "89c91cda6bd59ccaf5dc0c180d8d08222ed9cef9" }
+
+# Small debug builds, with the per-frame hot crates optimized even in dev.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+opt-level = 1
+
+[profile.dev.package.rune]
+opt-level = 3
+[profile.dev.package.rune-text]
+opt-level = 3
+[profile.dev.package.rune-image]
+opt-level = 3
+[profile.dev.package.parley_engine]
+opt-level = 3
+
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "warn"
+unwrap_used = "warn"
+expect_used = "warn"

@@ -69,7 +69,8 @@ From 1.0 those contracts are frozen, and breaking one is a major version
 A change someone using Sleipnir would notice gets a line under `## [Unreleased]` in
 [CHANGELOG.md](CHANGELOG.md), in the PR that makes it. To cut a release:
 
-1. In one PR, set the version in `Cargo.toml` (and `Cargo.lock`, with `cargo check`), and rename
+1. In one PR, set the version in `Cargo.toml` (and `Cargo.lock`, with `cargo check`) and the
+   `tag` in `templates/app/Cargo.toml` and the docs' `cargo generate --tag` lines, and rename
    `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD`, leaving a new empty `## [Unreleased]` above
    it and updating the links at the bottom.
 2. Once it is merged, tag main as it is now and push the tag:

@@ -22,7 +22,8 @@ settings, toasts, tray and the plugin host.
 | `crates/sleipnir-window-list` | The OS's list of windows (macOS) |
 | `apps/desktop` | Sleipnir's reference app, with example plugins |
 | `apps/devflow` | Devflow, a dev-session orchestrator (in progress; plan outside the repo) |
-| `apps/starter`, `apps/menubar` | Templates to copy for a new app |
+| `apps/starter`, `apps/menubar` | Templates to copy for a new app in this repo |
+| `templates/app` | The `cargo generate` template for an app in its own repo, on a release tag (`docs/use-sleipnir.md`) |
 
 ## The app contract
 
@@ -40,7 +41,7 @@ settings, toasts, tray and the plugin host.
 ## Verifying a change
 
 - Run `scripts/check` before every commit, not raw `cargo test`. It runs, in order: the
-  format check (10; `cargo fmt --all` fixes it, per `rustfmt.toml`), the file-size check (13), the Rune pin check (14), clippy with `-D warnings` (11), `cargo doc` with `-D warnings` (15), the tests (12),
+  format check (10; `cargo fmt --all` fixes it, per `rustfmt.toml`), the file-size check (13), the Rune pin check (14), the template check (16), clippy with `-D warnings` (11), `cargo doc` with `-D warnings` (15), the tests (12),
   stopping at the first failure with that exit code.
 - `scripts/check <filter>` runs only the tests whose name contains `<filter>`, and fails when
   none ran. Name new tests so a filter can pick them out.

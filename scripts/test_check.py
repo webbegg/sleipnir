@@ -60,13 +60,14 @@ exit 99
 """
 
 # A stand-in for python3: logs `python <script name>` and fails when the
-# script's name is $STUB_FAIL (code-shape.py | check-rune-pin.py).
+# script's name is $STUB_FAIL (code-shape.py | check-rune-pin.py | check-template.py).
 STUB_PYTHON = r"""#!/bin/sh
 name="$(basename "$1")"
 echo "python $name" >> "$STUB_LOG"
 case "$name" in
   code-shape.py) [ "${STUB_FAIL:-}" = code-shape.py ] && exit 13 ;;
   check-rune-pin.py) [ "${STUB_FAIL:-}" = check-rune-pin.py ] && exit 14 ;;
+  check-template.py) [ "${STUB_FAIL:-}" = check-template.py ] && exit 16 ;;
 esac
 exit 0
 """
@@ -126,12 +127,14 @@ class CheckScript(unittest.TestCase):
         fmt = self.first("fmt --all --check")
         shape = self.first("python code-shape.py")
         pin = self.first("python check-rune-pin.py")
+        template = self.first("python check-template.py")
         clippy = self.first("clippy --workspace --all-targets --all-features --locked -- -D warnings")
         docs = self.first("doc --workspace --all-features --no-deps --locked")
         tests = self.first("test --workspace --all-features --locked")
         self.assertLess(fmt, shape)
         self.assertLess(shape, pin)
-        self.assertLess(pin, clippy)
+        self.assertLess(pin, template)
+        self.assertLess(template, clippy)
         self.assertLess(clippy, docs)
         self.assertLess(docs, tests)
 
@@ -152,6 +155,15 @@ class CheckScript(unittest.TestCase):
         self.assertEqual(r.returncode, 14, r.stdout)
         self.assertIn("rune pin failed", r.stdout)
         self.assertEqual(self.calls(), ["fmt --all --check", "python code-shape.py", "python check-rune-pin.py"])
+
+    def test_template_failure_exits_16_after_the_rune_pin_before_clippy(self):
+        r = self.run_check(STUB_FAIL="check-template.py")
+        self.assertEqual(r.returncode, 16, r.stdout)
+        self.assertIn("template failed", r.stdout)
+        self.assertEqual(
+            self.calls(),
+            ["fmt --all --check", "python code-shape.py", "python check-rune-pin.py", "python check-template.py"],
+        )
 
     def test_clippy_failure_exits_11_before_tests(self):
         r = self.run_check(STUB_FAIL="clippy")

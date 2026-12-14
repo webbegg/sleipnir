@@ -8,6 +8,7 @@
 #   10 fmt        (cargo fmt --all --check; `cargo fmt --all` fixes it)
 #   13 code shape (scripts/code-shape.py)
 #   14 rune pin   (scripts/check-rune-pin.py)
+#   16 template   (scripts/check-template.py: templates/app on the repo's Rune, toolchain, tag)
 #   11 clippy
 #   15 docs       (cargo doc with -D warnings: broken and private intra-doc links)
 #   12 tests (also: a filter that runs no test)
@@ -45,6 +46,8 @@ if [ -z "$filter" ]; then
     "$python" scripts/code-shape.py || fail "code shape" 13
     echo "==> rune pin"
     "$python" scripts/check-rune-pin.py || fail "rune pin" 14
+    echo "==> template"
+    "$python" scripts/check-template.py || fail template 16
     echo "==> clippy"
     cargo clippy --workspace --all-targets --all-features --locked -- -D warnings || fail clippy 11
     echo "==> docs"

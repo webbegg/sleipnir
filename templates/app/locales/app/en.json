@@ -1,0 +1,11 @@
+{
+  "home.title": "Home",
+  "home.hello": "Hello from {{title}}.",
+  "home.hello.loud": "HELLO FROM {{title | upcase}}!",
+  "home.hint": "This view, its command, its settings page and these words are the app's own. Start here: src/lib.rs.",
+  "command.home": "Go home",
+  "settings.title": "{{title}}",
+  "settings.desc": "The settings {{title}} adds.",
+  "settings.loud": "Greet loudly",
+  "settings.loud.desc": "Shout the greeting on the home view."
+}

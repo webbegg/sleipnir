@@ -1,0 +1,16 @@
+# A new Sleipnir app in a repo of its own:
+#
+#   cargo generate --git https://github.com/webbegg/sleipnir --tag v0.1.0 templates/app
+#
+# `--tag` should be the release whose Sleipnir the app builds on (Cargo.toml's
+# `tag`). See docs/use-sleipnir.md in the Sleipnir repo.
+
+[template]
+cargo_generate_version = ">=0.26.0"
+# Copied as written: Rust's `{{` would read as a placeholder.
+exclude = ["src/lib.rs"]
+
+[placeholders.title]
+type = "string"
+prompt = "The app's name, as its sidebar, About and window title show it"
+default = "My App"

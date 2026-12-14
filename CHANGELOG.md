@@ -8,6 +8,13 @@ anything; [ROADMAP.md](ROADMAP.md) says what each version brings.
 
 ## [Unreleased]
 
+### Added
+
+- **`templates/app`**: a `cargo generate` template for an app in a repo of its own, built on a
+  release tag, and [`docs/use-sleipnir.md`](docs/use-sleipnir.md) on depending on a tag. CI
+  builds and tests an app made from it on every PR, and `scripts/check` keeps it on the repo's
+  Rune rev, patches and toolchain.
+
 ## [0.1.0] - 2026-12-14
 
 The first tagged release: what the repository held when it went public, renamed from Orcflow to
