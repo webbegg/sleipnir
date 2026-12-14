@@ -1,0 +1,28 @@
+[package]
+name = "sleipnir-flockr"
+description = "Flockr: a terminal on the Sleipnir shell, rebuilding ZenTerm's look and features"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "flockr"
+path = "src/main.rs"
+
+[dependencies]
+sleipnir-kernel = { path = "../../crates/sleipnir-kernel" }
+sleipnir-shell = { path = "../../crates/sleipnir-shell" }
+sleipnir-terminal = { path = "../../crates/sleipnir-terminal" }
+sleipnir-ui = { path = "../../crates/sleipnir-ui" }
+rune.workspace = true
+rune-i18n.workspace = true
+
+[build-dependencies]
+rune-i18n = { workspace = true, features = ["codegen"] }
+
+[dev-dependencies]
+sleipnir-shell = { path = "../../crates/sleipnir-shell", features = ["testing"] }
+
+[lints]
+workspace = true

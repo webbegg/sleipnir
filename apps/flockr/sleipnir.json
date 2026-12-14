@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "id": "flockr",
+  "name": "Flockr",
+  "windows": [
+    {
+      "label": "main",
+      "layout": "shell",
+      "title": "Flockr",
+      "width": 1100,
+      "height": 720,
+      "minWidth": 1050,
+      "minHeight": 640
+    },
+    {
+      "label": "settings",
+      "layout": "settings",
+      "title": "Flockr Settings",
+      "width": 860,
+      "height": 600,
+      "minWidth": 720,
+      "minHeight": 480,
+      "create": false
+    }
+  ]
+}

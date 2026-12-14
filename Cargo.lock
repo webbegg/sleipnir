@@ -4129,6 +4129,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "sleipnir-flockr"
+version = "0.1.0"
+dependencies = [
+ "rune",
+ "rune-i18n",
+ "sleipnir-kernel",
+ "sleipnir-shell",
+ "sleipnir-terminal",
+ "sleipnir-ui",
+]
+
+[[package]]
 name = "sleipnir-gallery"
 version = "0.1.0"
 dependencies = [
