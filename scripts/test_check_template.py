@@ -109,6 +109,12 @@ class CheckTemplate(unittest.TestCase):
         self.write(ROOT_TOML, "\n".join(l for l in APP_TOML.splitlines() if "sleipnir-" not in l) + "\n")
         self.assert_fails_with("no dependency on " + SLEIPNIR)
 
+    def test_an_entry_it_cannot_read_fails_rather_than_being_skipped(self):
+        table = APP_TOML + f'\n[dependencies.sleipnir-kernel]\ngit = "{SLEIPNIR}"\ntag = "v0.1.0"\n'
+        self.write(ROOT_TOML, table)
+        self.assert_fails_with("templates/app/Cargo.toml:")
+        self.assert_fails_with("can't read this entry")
+
     def test_a_different_toolchain_fails(self):
         self.write(ROOT_TOML, APP_TOML, app_toolchain='[toolchain]\nchannel = "1.99.0"\n')
         self.assert_fails_with("rust-toolchain.toml")

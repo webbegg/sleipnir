@@ -33,7 +33,8 @@ cargo test
 
 `tests/app.rs` runs the app headless, with no window: `DEF.check()`, every scene through
 `check_scenes`, its view, command and setting. `tests/snap.rs` draws each scene with `--snap`
-and needs a GPU.
+and checks it writes nothing; without a GPU it skips (`SLEIPNIR_REQUIRE_GPU=1` makes that a
+failure).
 
 To guard what it draws with golden images, add a `tests/goldens.rs` calling
 `sleipnir_shell::testing::golden::goldens(&DEF, dir)`, then draw them once with

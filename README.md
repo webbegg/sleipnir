@@ -78,10 +78,10 @@ The first build fetches and compiles Rune, so give it a few minutes.
 
 ## Build an app
 
-In a repo of your own, start from the template, on a release tag:
+In a repo of your own, start from the template (it builds on a release tag):
 
 ```sh
-cargo generate --git https://github.com/webbegg/sleipnir --tag v0.1.0 templates/app
+cargo generate --git https://github.com/webbegg/sleipnir --branch main templates/app
 ```
 
 [`docs/use-sleipnir.md`](docs/use-sleipnir.md) says what it sets up, and how to add Sleipnir to

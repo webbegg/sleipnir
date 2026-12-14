@@ -80,7 +80,8 @@ jobs:
   template:
     needs: lint
     runs-on: macos-15
-    timeout-minutes: 45
+    # A cold build (a first run, or a Rune bump) compiles Rune from scratch.
+    timeout-minutes: 60
     env:
       CARGO_TERM_COLOR: always
       # The app is its own workspace; its build goes where the cache finds it.

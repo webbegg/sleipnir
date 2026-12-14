@@ -55,6 +55,14 @@ def entries(text, url):
     return found
 
 
+def unreadable(text, url):
+    """Line numbers naming `url` outside a comment that `entries` can't read (a
+    `[dependencies.x]` table, `rev` before `git`): an error, so the check never
+    passes over an entry it skipped."""
+    entry = re.compile(r'^\s*[A-Za-z0-9_.-]+\s*=\s*\{.*\bgit\s*=\s*"' + re.escape(url) + r'(?:\.git)?"')
+    return [n for n, line in enumerate(text.splitlines(), 1) if url in line.split("#", 1)[0] and not entry.match(line)]
+
+
 def field(line, name):
     """The string value of `name = "..."` in an inline table line, or None."""
     m = re.search(r"\b" + name + r'\s*=\s*"([^"]*)"', line)
@@ -80,6 +88,12 @@ def main(argv):
     errors = []
     root_toml = (root / "Cargo.toml").read_text(encoding="utf-8")
     app_toml = (app / "Cargo.toml").read_text(encoding="utf-8")
+
+    for url in (RUNE, SLEIPNIR):
+        for n in unreadable(app_toml, url):
+            errors.append(
+                'templates/app/Cargo.toml:%d: can\'t read this entry; write it on one line as `name = { git = "%s", ... }`' % (n, url)
+            )
 
     root_rune = entries(root_toml, RUNE)
     revs = {field(line, "rev") for _, _, line in root_rune} - {None}

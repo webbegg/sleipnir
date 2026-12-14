@@ -13,14 +13,15 @@ strings, headless tests) set up to build against a tag. With
 (`cargo install cargo-generate --locked`):
 
 ```sh
-cargo generate --git https://github.com/webbegg/sleipnir --tag v0.1.0 templates/app
+cargo generate --git https://github.com/webbegg/sleipnir --branch main templates/app
 cd my-app
 cargo run
 ```
 
 It asks for the project's name (its crate, binary and data folder `id`) and the app's name as
-people see it. Pass the same tag to `--tag` as the release you want: the template at a tag is
-the one that builds against that tag.
+people see it. The app it makes depends on the latest release's tag (`Cargo.toml`). The
+template first ships in a release with 0.3.0; from then on, `--tag vX.Y.Z` instead of
+`--branch main` takes the template as it was at that release.
 
 The first build compiles Sleipnir and Rune from source: several minutes, and a few GB in
 `target/`. Later builds are quick.
@@ -70,5 +71,7 @@ platforms aren't tested yet ([ROADMAP.md](../ROADMAP.md), 0.5.0).
 `scripts/check-template.py` (in `scripts/check` and CI's lint job) fails when
 `templates/app` drifts from the repo: another Rune rev, a different patch list, toolchain or
 `rustfmt.toml`, or a tag other than `v` and the workspace version. The release PR that bumps
-the version therefore bumps the template's tag too. `scripts/try-template.py` renders the
+the version therefore bumps the template's tag too, and any doc line naming a tag. Until a
+release includes the template (0.3.0), the docs generate it from `--branch main`; that release
+switches them to its `--tag`. `scripts/try-template.py` renders the
 template and builds and tests it against the checkout; CI's `template` job runs it on every PR.

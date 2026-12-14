@@ -37,6 +37,10 @@ class PointAt(unittest.TestCase):
         out, _ = try_template.point_at(f'sleipnir-ui = {{ git = "{URL}", tag = "v1.0.0" }}\n', Path('/a"b\\c'))
         self.assertEqual(out, 'sleipnir-ui = { path = "/a\\"b\\\\c/crates/sleipnir-ui" }\n')
 
+    def test_a_comment_mentioning_package_does_not_stop_the_rewrite(self):
+        out, n = try_template.point_at(f'sleipnir-ui = {{ git = "{URL}", tag = "v1.0.0" }} # the ui package\n', Path("/r"))
+        self.assertEqual((out, n), ('sleipnir-ui = { path = "/r/crates/sleipnir-ui" } # the ui package\n', 1))
+
     def test_a_crate_named_differently_from_its_folder_is_refused(self):
         with self.assertRaises(SystemExit):
             try_template.point_at(f'shell = {{ package = "sleipnir-shell", git = "{URL}", tag = "v1.0.0" }}\n', Path("/repo"))
