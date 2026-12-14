@@ -70,6 +70,22 @@ fn exited(host: &Host, addr: &TerminalAddress, within: Duration) -> bool {
     false
 }
 
+/// A child of the terminal's program that ignores HUP, in the program's group, and its pid: it
+/// prints the pid only once the trap is set, so a close can't beat it.
+const STUBBORN: &str = "/bin/sh -c \"trap '' HUP; echo pid:\\$\\$; exec sleep 60\" & wait";
+
+/// Runs [`STUBBORN`] and returns the child's pid once the trap is set.
+fn stubborn(host: &Host) -> (TerminalAddress, u32, mpsc::Receiver<Vec<u8>>, Box<dyn sleipnir_terminal::Control + Send>) {
+    let addr = host.run(sh(STUBBORN)).unwrap();
+    let (rx, control) = reader(host.attach(&addr).unwrap());
+    let mut seen = Vec::new();
+    let has_pid = |s: &str| s.lines().any(|l| l.trim().strip_prefix("pid:").is_some_and(|p| p.trim().parse::<u32>().is_ok()));
+    assert!(until(&rx, &mut seen, Duration::from_secs(5), has_pid), "{:?}", String::from_utf8_lossy(&seen));
+    let s = String::from_utf8_lossy(&seen).into_owned();
+    let pid = s.lines().find_map(|l| l.trim().strip_prefix("pid:")?.trim().parse().ok()).unwrap();
+    (addr, pid, rx, control)
+}
+
 fn pid_alive(pid: u32) -> bool {
     Command::new("/bin/kill").args(["-0", &pid.to_string()]).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success())
 }
@@ -128,14 +144,11 @@ fn flockr_host_resize_reaches_the_pty() {
 #[test]
 fn flockr_host_close_ends_a_grandchild_that_ignores_hup() {
     let host = host();
-    let addr = host.run(sh("(trap '' HUP; sleep 60) & echo pid:$!; wait")).unwrap();
-    let (rx, _control) = reader(host.attach(&addr).unwrap());
-    let mut seen = Vec::new();
-    assert!(until(&rx, &mut seen, Duration::from_secs(5), |s| s.lines().any(|l| l.starts_with("pid:") && l.trim_end().len() > 4)));
-    let s = String::from_utf8_lossy(&seen).into_owned();
-    let pid: u32 = s.lines().find_map(|l| l.trim().strip_prefix("pid:")).unwrap().trim().parse().unwrap();
+    let (addr, pid, _rx, _control) = stubborn(&host);
     assert!(pid_alive(pid));
     host.close(&addr);
+    std::thread::sleep(Duration::from_millis(1000));
+    assert!(pid_alive(pid), "HUP is ignored, so it lives through the grace period");
     let end = Instant::now() + Duration::from_secs(5);
     while pid_alive(pid) && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(50));
@@ -146,16 +159,11 @@ fn flockr_host_close_ends_a_grandchild_that_ignores_hup() {
 #[test]
 fn flockr_host_quit_ends_every_group() {
     let host = host();
-    let script = "(trap '' HUP; sleep 60) & echo pid:$!; wait";
     let mut pids = Vec::new();
     let mut keep = Vec::new();
     for _ in 0..3 {
-        let addr = host.run(sh(script)).unwrap();
-        let (rx, control) = reader(host.attach(&addr).unwrap());
-        let mut seen = Vec::new();
-        assert!(until(&rx, &mut seen, Duration::from_secs(5), |s| s.lines().any(|l| l.starts_with("pid:") && l.trim_end().len() > 4)));
-        let s = String::from_utf8_lossy(&seen).into_owned();
-        pids.push(s.lines().find_map(|l| l.trim().strip_prefix("pid:")).unwrap().trim().parse::<u32>().unwrap());
+        let (_addr, pid, rx, control) = stubborn(&host);
+        pids.push(pid);
         keep.push((rx, control));
     }
     let start = Instant::now();
@@ -166,6 +174,65 @@ fn flockr_host_quit_ends_every_group() {
     let again = Instant::now();
     host.close_all();
     assert!(again.elapsed() < Duration::from_millis(100), "a second run returns at once");
+}
+
+/// A pane closed just before the quit is still in its grace period: the quit waits for it too.
+#[test]
+fn flockr_host_quit_joins_a_pane_closed_during_its_grace() {
+    let host = host();
+    let (addr, pid, _rx, _control) = stubborn(&host);
+    host.close(&addr);
+    std::thread::sleep(Duration::from_millis(300));
+    let start = Instant::now();
+    host.close_all();
+    assert!(start.elapsed() <= Duration::from_millis(3200), "took {:?}", start.elapsed());
+    assert!(!pid_alive(pid), "the closed pane's group is gone when the quit returns");
+}
+
+/// Dropping the host ends its groups as the quit does.
+#[test]
+fn flockr_host_drop_ends_every_group() {
+    let host = host();
+    let (_addr, pid, _rx, _control) = stubborn(&host);
+    drop(host);
+    assert!(!pid_alive(pid), "gone once the drop returns");
+}
+
+/// The reader ends (`Ok(0)`) once the program is gone, and a closed terminal's exit is
+/// forgotten: no status, no event for an address the app closed.
+#[test]
+fn flockr_host_reader_ends_and_a_closed_terminal_is_forgotten() {
+    let host = host();
+    let addr = host.run(sh("echo bye")).unwrap();
+    let mut output = host.attach(&addr).unwrap().output;
+    let mut all = Vec::new();
+    let read = std::thread::spawn(move || {
+        let mut buf = [0u8; 1024];
+        loop {
+            match output.read(&mut buf) {
+                Ok(0) => return (all, true),
+                Ok(n) => all.extend_from_slice(&buf[..n]),
+                Err(_) => return (all, false),
+            }
+        }
+    });
+    let end = Instant::now() + Duration::from_secs(5);
+    while !read.is_finished() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(read.is_finished(), "the reader ends once the program exits");
+    let (all, eof) = read.join().unwrap();
+    assert!(eof && String::from_utf8_lossy(&all).contains("bye"));
+    assert!(exited(&host, &addr, Duration::from_secs(5)));
+    host.close(&addr);
+    assert!(host.exit_status(&addr).is_none(), "closed: forgotten");
+
+    let gone = host.run(sh("sleep 0.3")).unwrap();
+    let _source = host.attach(&gone).unwrap();
+    host.close(&gone);
+    std::thread::sleep(Duration::from_millis(600));
+    assert!(!host.take_events().iter().any(|e| matches!(e, HostEvent::Exited(a) if *a == gone)), "no event for a closed terminal");
+    host.close_all();
 }
 
 #[test]

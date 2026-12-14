@@ -41,6 +41,11 @@ fn wait_gone(pid: Pid, until: Instant, reap: &mut impl FnMut()) -> bool {
 /// the KILL to land before `deadline`), and waits for it to go, at most until `deadline`.
 pub fn end(pgid: u32, deadline: Instant, mut reap: impl FnMut()) -> bool {
     let Some(pid) = group(pgid) else { return true };
+    // A group with no member left frees its number for reuse: signal only one that is there.
+    reap();
+    if !alive(pid) {
+        return true;
+    }
     let _ = kill_process_group(pid, Signal::HUP);
     let kill_at = (Instant::now() + GRACE).min(deadline.checked_sub(Duration::from_millis(300)).unwrap_or(deadline));
     if wait_gone(pid, kill_at, &mut reap) {

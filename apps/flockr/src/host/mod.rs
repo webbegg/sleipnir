@@ -20,8 +20,8 @@ use std::collections::HashMap;
 use std::io;
 use std::path::PathBuf;
 use std::process::ExitStatus;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Sender};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -87,6 +87,8 @@ enum Msg {
 struct Entry {
     tx: Sender<Msg>,
     source: Option<Source>,
+    /// Set when the app closes the terminal: its exit is no longer recorded.
+    forgotten: Arc<AtomicBool>,
 }
 
 /// What the workers share with the host.
@@ -101,7 +103,16 @@ pub struct Host {
     gate: Gate,
     wake: Arc<dyn Fn() + Send + Sync>,
     terminals: Mutex<HashMap<TerminalAddress, Entry>>,
+    /// Terminals closed but maybe still in their grace period: the quit waits for them too.
+    closing: Mutex<Vec<Receiver<()>>>,
     shared: Arc<Shared>,
+}
+
+impl Drop for Host {
+    /// A dropped host ends its groups as the quit does.
+    fn drop(&mut self) {
+        self.close_all();
+    }
 }
 
 impl Default for Host {
@@ -114,7 +125,13 @@ impl Default for Host {
 impl Host {
     /// A host behind `gate`; `wake` is called from a worker when an event is queued.
     pub fn new(gate: Gate, wake: Box<dyn Fn() + Send + Sync>) -> Host {
-        Host { gate, wake: Arc::from(wake), terminals: Mutex::new(HashMap::new()), shared: Arc::default() }
+        Host {
+            gate,
+            wake: Arc::from(wake),
+            terminals: Mutex::new(HashMap::new()),
+            closing: Mutex::new(Vec::new()),
+            shared: Arc::default(),
+        }
     }
 
     pub fn gate(&self) -> Gate {
@@ -131,9 +148,16 @@ impl Host {
         let spawned = pty::spawn(&req)?;
         let (tx, rx) = mpsc::channel();
         let source = pty::source(&spawned, tx.clone())?;
-        let worker = Worker { addr: addr.clone(), pty: spawned, shared: self.shared.clone(), wake: self.wake.clone() };
+        let forgotten = Arc::new(AtomicBool::new(false));
+        let worker = Worker {
+            addr: addr.clone(),
+            pty: spawned,
+            shared: self.shared.clone(),
+            wake: self.wake.clone(),
+            forgotten: forgotten.clone(),
+        };
         std::thread::Builder::new().name(format!("flockr-{}", addr.0.replace('/', "-"))).spawn(move || worker.run(&rx))?;
-        self.lock().insert(addr.clone(), Entry { tx, source: Some(source) });
+        self.lock().insert(addr.clone(), Entry { tx, source: Some(source), forgotten });
         Ok(addr)
     }
 
@@ -152,29 +176,41 @@ impl Host {
         std::mem::take(&mut *self.shared.events.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
-    /// Ends the terminal's group on its worker, without waiting.
+    /// Ends the terminal's group on its worker, without waiting, and forgets it: no status and
+    /// no exit event for it from now on.
     pub fn close(&self, addr: &TerminalAddress) {
-        if let Some(entry) = self.lock().remove(addr) {
-            let (done, _) = mpsc::channel();
-            let _ = entry.tx.send(Msg::Close(done));
+        let Some(entry) = self.lock().remove(addr) else { return };
+        if let Some(wait) = Self::end(addr, entry, &self.shared) {
+            let mut closing = self.closing.lock().unwrap_or_else(PoisonError::into_inner);
+            // Those that are done need no waiting for.
+            closing.retain(|w| matches!(w.try_recv(), Err(mpsc::TryRecvError::Empty)));
+            closing.push(wait);
         }
     }
 
-    /// Ends every group at once and waits until they are gone, at most [`QUIT_DEADLINE`]. A
-    /// second call, with nothing left, returns at once.
+    /// Ends every group at once and waits until they are gone, those closed earlier and still
+    /// in their grace period included, at most [`QUIT_DEADLINE`]. A second call, with nothing
+    /// left, returns at once.
     pub fn close_all(&self) {
-        let entries: Vec<Entry> = self.lock().drain().map(|(_, e)| e).collect();
+        let entries: Vec<(TerminalAddress, Entry)> = self.lock().drain().collect();
         let deadline = Instant::now() + QUIT_DEADLINE;
-        let waits: Vec<_> = entries
-            .into_iter()
-            .filter_map(|e| {
-                let (done, wait) = mpsc::channel();
-                e.tx.send(Msg::Close(done)).ok().map(|()| wait)
-            })
-            .collect();
+        let mut waits: Vec<_> = entries.into_iter().filter_map(|(addr, e)| Self::end(&addr, e, &self.shared)).collect();
+        waits.append(&mut self.closing.lock().unwrap_or_else(PoisonError::into_inner));
         for wait in waits {
             let _ = wait.recv_timeout(deadline.saturating_duration_since(Instant::now()));
         }
+    }
+
+    /// Forgets `addr` and tells its worker to end the group: what says when it is gone.
+    fn end(addr: &TerminalAddress, entry: Entry, shared: &Shared) -> Option<Receiver<()>> {
+        entry.forgotten.store(true, Ordering::Release);
+        // The worker records an exit under this lock, after looking at `forgotten`.
+        let mut status = shared.status.lock().unwrap_or_else(PoisonError::into_inner);
+        status.remove(addr);
+        shared.events.lock().unwrap_or_else(PoisonError::into_inner).retain(|HostEvent::Exited(a)| a != addr);
+        drop(status);
+        let (done, wait) = mpsc::channel();
+        entry.tx.send(Msg::Close(done)).ok().map(|()| wait)
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<TerminalAddress, Entry>> {
@@ -191,6 +227,7 @@ struct Worker {
     pty: pty::Spawned,
     shared: Arc<Shared>,
     wake: Arc<dyn Fn() + Send + Sync>,
+    forgotten: Arc<AtomicBool>,
 }
 
 impl Worker {
@@ -213,9 +250,13 @@ impl Worker {
             }
             if !exited && let Some(status) = self.pty.reap() {
                 exited = true;
-                self.shared.status.lock().unwrap_or_else(PoisonError::into_inner).insert(self.addr.clone(), status);
-                self.shared.events.lock().unwrap_or_else(PoisonError::into_inner).push(HostEvent::Exited(self.addr.clone()));
-                (self.wake)();
+                let mut statuses = self.shared.status.lock().unwrap_or_else(PoisonError::into_inner);
+                if !self.forgotten.load(Ordering::Acquire) {
+                    statuses.insert(self.addr.clone(), status);
+                    self.shared.events.lock().unwrap_or_else(PoisonError::into_inner).push(HostEvent::Exited(self.addr.clone()));
+                    drop(statuses);
+                    (self.wake)();
+                }
             }
         }
     }
