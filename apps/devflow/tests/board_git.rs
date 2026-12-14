@@ -256,6 +256,25 @@ fn devflow_board_leftovers_an_untracked_cargo_lock_waits_named_until_it_is_ignor
 }
 
 #[test]
+fn devflow_board_reading_a_worktree_never_rewrites_its_index_which_would_lock_out_an_agents_git() {
+    let fx = fixture("main");
+    let repo = fx.repo();
+    repo.start_build("main").unwrap();
+    let t1 = repo.ticket(1).unwrap();
+    let index = PathBuf::from(git(&t1.dir, &["rev-parse", "--path-format=absolute", "--git-path", "index"]));
+    // The same content with another mtime: a plain `git status` refreshes the index's stat data,
+    // writing it under index.lock, and an agent's `git merge` or `git add` then fails.
+    let readme = std::fs::File::options().write(true).open(t1.dir.join("README.md")).unwrap();
+    readme.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000)).unwrap();
+    let before = std::fs::read(&index).unwrap();
+    assert!(repo.branch_facts(1).unwrap().clean);
+    assert_eq!(repo.leftovers(1).unwrap(), Vec::<String>::new());
+    assert_eq!(std::fs::read(&index).unwrap(), before, "devflow's git status rewrote the index");
+    git(&t1.dir, &["status", "--porcelain"]);
+    assert_ne!(std::fs::read(&index).unwrap(), before, "a plain git status would have");
+}
+
+#[test]
 fn devflow_board_leftovers_name_paths_with_spaces_renames_and_at_most_ten() {
     let fx = fixture("main");
     let repo = fx.repo();
