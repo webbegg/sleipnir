@@ -341,6 +341,39 @@ fn devflow_board_live_an_implementer_idle_with_a_commit_is_merged_and_its_ticket
 }
 
 #[test]
+fn devflow_board_live_leftovers_an_untracked_cargo_lock_waits_named_and_retry_names_it() {
+    let tmp = Tmp::new();
+    let dir = project(&tmp, &[("01-a.md", "None")]);
+    let api = FakeApi::new(&[]).with_sessions();
+    let mut rig = Rig::new(&api, &dir);
+    rig.start_build();
+    let repo = rig.repo();
+    let s1 = rig.session("t01").id;
+    // The ticket's work is committed, but `cargo test` left an untracked Cargo.lock.
+    commit(&repo.ticket_dir(1), "a.txt", "one\n");
+    std::fs::write(repo.ticket_dir(1).join("Cargo.lock"), "# lock\n").unwrap();
+    rig.run(&s1, "succeeded", json!({}));
+    rig.settle("the hand-off");
+    assert_eq!(rig.state("t01"), (TicketState::Waiting, Some("uncommitted changes: Cargo.lock".into())));
+    // Retry names the file, read again now, and repeats the rule instead of "Continue".
+    std::fs::write(repo.ticket_dir(1).join("my notes.txt"), "n\n").unwrap();
+    api.set(&format!("GET /api/session/{s1}"), 200, json!({ "data": { "id": s1 } }));
+    api.set("GET /api/session/active", 200, json!({ "data": {} }));
+    rig.flows.actions.push(Action::RetryTicket(rig.key.clone(), "t01".into()));
+    rig.drain();
+    let route = format!("POST /api/session/{s1}/prompt");
+    rig.until("the retry's prompt", |_| api.routes().iter().filter(|r| **r == route).count() == 2);
+    let text = body(&api, &route)["text"].as_str().unwrap().to_owned();
+    assert!(text.contains("`Cargo.lock`, `my notes.txt`") && text.contains("`.gitignore`") && text.contains("`git status` clean"), "{text}");
+    // The agent ignores it in a commit: its next Idle reviews and merges.
+    commit(&repo.ticket_dir(1), ".gitignore", "Cargo.lock\nmy notes.txt\n");
+    rig.run(&s1, "succeeded", json!({}));
+    rig.settle("the merge");
+    assert_eq!(rig.state("t01").0, TicketState::Done);
+    rig.link.close();
+}
+
+#[test]
 fn devflow_board_live_a_conflict_waits_with_resolve_which_starts_a_merger_in_integration() {
     let tmp = Tmp::new();
     let dir = project(&tmp, &[("01-a.md", "None"), ("03-c.md", "None")]);

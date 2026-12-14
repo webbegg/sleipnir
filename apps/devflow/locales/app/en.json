@@ -184,6 +184,8 @@
   "board.start.no_blocked_by": "Tickets {{numbers}} don't say what they're blocked by (a **Blocked by:** line, `None` if nothing), so the build can't order them",
   "board.reason.no_commits": "no commits",
   "board.reason.uncommitted": "uncommitted changes",
+  "board.reason.uncommitted_files": "uncommitted changes: {{files}}",
+  "board.reason.more_files": "{{files}} and {{count}} more",
   "board.reason.failed": "failed",
   "board.reason.conflict": "merge conflict",
   "board.reason.merge_failed": "the merge failed",

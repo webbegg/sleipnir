@@ -123,7 +123,12 @@ pub fn cycle(client: &Client, env: &Env, cycle: Cycle, send: &dyn Fn(Msg)) {
 fn idle_outcome(repo: &Repo, dir: &Path, tickets: &Tickets, idle: &Idle, error: &dyn Fn(String)) -> Result<IdleOutcome, String> {
     let item = Item::parse(&idle.ticket).ok_or_else(|| t!("board.git.bad_name", name = idle.ticket))?;
     match board::handoff(idle.role) {
-        Some(Handoff::Branch) => repo.branch_facts(item).map(|f| IdleOutcome::Branch(board::branch_idle(f))).map_err(|e| e.to_string()),
+        Some(Handoff::Branch) => {
+            let facts = repo.branch_facts(item).map_err(|e| e.to_string())?;
+            // A worktree that is not clean waits naming what it left.
+            let leftovers = if facts.clean { Vec::new() } else { repo.leftovers(item).map_err(|e| e.to_string())? };
+            Ok(IdleOutcome::Branch(board::branch_idle_named(facts, &leftovers)))
+        }
         Some(Handoff::Merger) => {
             let verdict = board::merger_idle(repo.merger_facts(item).map_err(|e| e.to_string())?);
             // A fix has no ticket file to mark.

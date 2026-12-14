@@ -85,6 +85,9 @@ fn devflow_review_fix_prompt_names_the_comments_file_and_its_branch() {
             "`devflow/export-csv/integration`",
             "Address each comment",
             "merge the integration tip in",
+            "leave your worktree clean (`git status` shows nothing)",
+            "to `.gitignore`, in a commit",
+            "Devflow does not merge a worktree with uncommitted or untracked files.",
         ],
     );
     assert_holds(&text, &RULES);

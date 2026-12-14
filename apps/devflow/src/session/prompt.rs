@@ -19,6 +19,26 @@ const GIT_RULE: &str =
 /// The sidecar's config also asks before `git push*`.
 pub const BRANCH_RULES: &str = "Branch safety: commit only on your own branch, never push, never create, move, delete or check out another branch.\n";
 
+/// The rule the implementer's and the fix's jobs end with (one live run's agent left the
+/// `Cargo.lock` its tests made untracked, so its ticket waited on uncommitted changes).
+pub const CLEAN_RULE: &str = "Before you stop, leave your worktree clean (`git status` shows nothing): commit what your work needs, and add the build outputs and other generated files you made (`Cargo.lock` in a library, `target/`, `node_modules/`) to `.gitignore`, in a commit. Devflow does not merge a worktree with uncommitted or untracked files.\n";
+
+/// How many files [`leftovers_prompt`] names; the rest are counted.
+pub const NAMED_FILES: usize = 10;
+
+/// What a Retry (D26) says, instead of [`CONTINUE`], to an implementer or fix whose ticket waits
+/// on uncommitted changes: the `files` its worktree has left (as `git status` lists them, at most
+/// [`NAMED_FILES`] named), and the rule of [`CLEAN_RULE`] again.
+pub fn leftovers_prompt(files: &[String]) -> String {
+    let mut named = files.iter().take(NAMED_FILES).map(|f| format!("`{f}`")).collect::<Vec<_>>().join(", ");
+    if files.len() > NAMED_FILES {
+        named.push_str(&format!(" and {} more", files.len() - NAMED_FILES));
+    }
+    format!(
+        "Your worktree is not clean: `git status` lists {named}. Devflow does not merge a worktree with uncommitted or untracked files.\nCommit what your work needs, add the build outputs and other generated files you made to `.gitignore` in a commit, and leave `git status` clean, then stop.\n"
+    )
+}
+
 /// The skill a role follows: its folder under the skills folder. The merger follows
 /// `<agentsDir>/merger.md` alone (S10): `implement-spec` orchestrates a whole build, making
 /// branches and starting implementers, which its branch-safety rules forbid.
@@ -82,7 +102,8 @@ pub struct Build<'a> {
 /// The implementer's prompt (S10): the generic role prompt with its branch-safety rules, then
 /// absolute paths to the spec, the ticket at `ticket_file`, `tdd`'s `SKILL.md` and
 /// `<agentsDir>/implementer.md`, its own `branch` and the integration branch, and the job:
-/// commit on your branch, merge the integration tip in, then stop. `docs` are the planning docs
+/// commit on your branch, merge the integration tip in, then stop, with a clean worktree
+/// ([`CLEAN_RULE`]). `docs` are the planning docs
 /// its worktree lacks ([`crate::flow::worktrees::planning_docs`]), see [`planning_docs`].
 pub fn implementer_prompt(b: &Build, ticket_file: &Path, branch: &str, docs: &[PathBuf]) -> String {
     let mut text = role_prompt(Role::Implementer, b.skills_dir, b.flow_dir, b.slug);
@@ -94,6 +115,7 @@ pub fn implementer_prompt(b: &Build, ticket_file: &Path, branch: &str, docs: &[P
         agent = b.agents_dir.join("implementer.md").display(),
         integration = b.integration,
     ));
+    text.push_str(CLEAN_RULE);
     text.push_str(&planning_docs(docs));
     text
 }
@@ -155,7 +177,8 @@ pub fn code_review_prompt(b: &Build, base_sha: &str, spec: &Path) -> String {
 /// A review round's fix prompt (S11), as [`implementer_prompt`] is a ticket's: the generic role
 /// prompt with its branch-safety rules, then the comments file at `comments` (absolute), the
 /// spec, its own `branch` and the integration branch, and the job: address each comment, commit
-/// on your branch, merge the integration tip in, then stop. `docs` as [`implementer_prompt`]'s.
+/// on your branch, merge the integration tip in, then stop, with a clean worktree ([`CLEAN_RULE`]).
+/// `docs` as [`implementer_prompt`]'s.
 pub fn fix_prompt(b: &Build, comments: &Path, branch: &str, docs: &[PathBuf]) -> String {
     let mut text = role_prompt(Role::Fix, b.skills_dir, b.flow_dir, b.slug);
     text.push_str(&format!(
@@ -166,6 +189,7 @@ pub fn fix_prompt(b: &Build, comments: &Path, branch: &str, docs: &[PathBuf]) ->
         tdd = b.skills_dir.join("tdd").join("SKILL.md").display(),
         integration = b.integration,
     ));
+    text.push_str(CLEAN_RULE);
     text.push_str(&planning_docs(docs));
     text
 }

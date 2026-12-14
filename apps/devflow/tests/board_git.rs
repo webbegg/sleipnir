@@ -233,6 +233,55 @@ fn devflow_board_branch_facts_count_commits_ahead_and_see_dirt() {
     assert!(repo.branch_facts(7).is_err(), "no such worktree");
 }
 
+/// An implementer's Idle as the build worker reads it: the branch's facts, the files left.
+fn idle(repo: &Repo, n: u32) -> board::Verdict {
+    board::branch_idle_named(repo.branch_facts(n).unwrap(), &repo.leftovers(n).unwrap())
+}
+
+#[test]
+fn devflow_board_leftovers_an_untracked_cargo_lock_waits_named_until_it_is_ignored() {
+    let fx = fixture("main");
+    let repo = fx.repo();
+    repo.start_build("main").unwrap();
+    let t1 = repo.ticket(1).unwrap();
+    fx.commit(&t1.dir, "lib.rs", "pub fn f() {}\n");
+    std::fs::write(t1.dir.join("Cargo.lock"), "# lock\n").unwrap();
+    let want = board::Verdict { state: TicketState::Waiting, reason: Some("uncommitted changes: Cargo.lock".into()) };
+    assert_eq!(idle(&repo, 1), want, "commits, and an untracked Cargo.lock");
+    // Ignored, in a commit: review, then merged, done.
+    fx.commit(&t1.dir, ".gitignore", "Cargo.lock\n");
+    assert_eq!(repo.leftovers(1).unwrap(), Vec::<String>::new());
+    assert_eq!(idle(&repo, 1), board::Verdict { state: TicketState::Review, reason: None });
+    assert_eq!(board::merge_verdict(&repo.merge(1)).state, TicketState::Done);
+}
+
+#[test]
+fn devflow_board_leftovers_name_paths_with_spaces_renames_and_at_most_ten() {
+    let fx = fixture("main");
+    let repo = fx.repo();
+    repo.start_build("main").unwrap();
+    let t1 = repo.ticket(1).unwrap();
+    fx.commit(&t1.dir, "old name.txt", "o\n");
+    std::fs::write(t1.dir.join("Cargo.lock"), "# lock\n").unwrap();
+    std::fs::write(t1.dir.join("my notes.txt"), "n\n").unwrap();
+    git(&t1.dir, &["mv", "old name.txt", "new name.txt"]);
+    let mut files = repo.leftovers(1).unwrap();
+    files.sort();
+    assert_eq!(files, ["Cargo.lock", "my notes.txt", "new name.txt"], "git's names, spaces kept; a rename by its new name");
+    let reason = idle(&repo, 1).reason.unwrap();
+    assert!(reason.starts_with("uncommitted changes: ") && reason.contains("my notes.txt") && reason.contains("new name.txt"), "{reason}");
+    // Committed: review.
+    git(&t1.dir, &["add", "-A"]);
+    git(&t1.dir, &["commit", "-q", "-m", "all"]);
+    assert_eq!(idle(&repo, 1).state, TicketState::Review);
+    // Thirteen files: ten named, then how many more.
+    for n in 1..=13 {
+        std::fs::write(t1.dir.join(format!("f{n:02}.txt")), "x\n").unwrap();
+    }
+    let reason = idle(&repo, 1).reason.unwrap();
+    assert_eq!(reason, "uncommitted changes: f01.txt, f02.txt, f03.txt, f04.txt, f05.txt, f06.txt, f07.txt, f08.txt, f09.txt, f10.txt and 3 more");
+}
+
 #[test]
 fn devflow_board_the_integration_tip_merged_into_a_ticket_is_not_ahead() {
     let fx = fixture("main");

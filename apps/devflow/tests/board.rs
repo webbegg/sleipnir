@@ -352,6 +352,28 @@ fn devflow_board_implementer_idle_hand_off_as_table() {
 }
 
 #[test]
+fn devflow_board_leftovers_name_only_a_retry_of_a_ticket_agent_waiting_on_uncommitted_changes() {
+    let uncommitted = |id: &str, reason: &str| TicketRecord { id: id.into(), state: Waiting, reason: Some(reason.into()) };
+    let named = "uncommitted changes: Cargo.lock";
+    for (name, ticket, role, before, want) in [
+        ("an implementer, named", uncommitted("t01", named), Role::Implementer, None, true),
+        ("an implementer, as saved before names", uncommitted("t01", "uncommitted changes"), Role::Implementer, None, true),
+        ("no commits", uncommitted("t01", "no commits"), Role::Implementer, None, false),
+        ("failed", TicketRecord { state: Failed, ..uncommitted("t01", "interrupted") }, Role::Implementer, None, false),
+        ("a merger", uncommitted("t01", named), Role::Merger, None, false),
+        // A fix's Retry marks it running first, keeping what it was.
+        ("a fix, from before the Retry", record("fix", Running), Role::Fix, Some(verdict(Waiting, Some(named))), true),
+        ("a fix waiting on no commits", record("fix", Running), Role::Fix, Some(verdict(Waiting, Some("no commits"))), false),
+        ("a running fix", record("fix", Running), Role::Fix, None, false),
+    ] {
+        let id = ticket.id.clone();
+        let f = flow("s", vec![ticket], vec![session("s1", role, Some(&id), "idle")]);
+        assert_eq!(board::retry_names_leftovers(&f, "s1", before.as_ref()), want, "{name}");
+        assert!(!board::retry_names_leftovers(&f, "other", before.as_ref()), "{name}: another session");
+    }
+}
+
+#[test]
 fn devflow_board_each_ticket_role_goes_idle_to_its_own_hand_off() {
     assert_eq!(board::handoff(Role::Implementer), Some(Handoff::Branch));
     assert_eq!(board::handoff(Role::Fix), Some(Handoff::Branch), "a fix is handled like a ticket");

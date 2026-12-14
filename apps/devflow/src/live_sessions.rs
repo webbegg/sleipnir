@@ -356,10 +356,21 @@ impl Link {
                     sessions.resumes.prompted(&session);
                     // One whose first prompt was refused gets its role prompt, not "Continue".
                     let unprompted = sessions.saved.flows.iter().any(|f| f.unprompted.contains(&session));
+                    // An implementer or fix waiting on uncommitted changes is told what it left, read now.
+                    let leftovers = names_leftovers(sessions, flows, &session);
                     let id = session.clone();
                     let started = self.try_call("devflow-retry", move |client, out| {
                         let old = session.clone();
-                        let result = control::retry(client, &session, &model, &dir, &role_prompt(), unprompted, |new| {
+                        let first = role_prompt();
+                        let left = if leftovers { crate::flow::worktrees::leftovers(&dir).unwrap_or_default() } else { Vec::new() };
+                        let again = if unprompted {
+                            first.clone()
+                        } else if !left.is_empty() {
+                            prompt::leftovers_prompt(&left)
+                        } else {
+                            prompt::CONTINUE.to_owned()
+                        };
+                        let result = control::retry_with(client, &session, &model, &dir, &first, &again, |new| {
                             out.send(Msg::Replaced { old, new: new.to_owned() });
                         });
                         out.send(Msg::Retried { session, error: result.err().map(|e| e.to_string()) });
@@ -378,6 +389,14 @@ impl Link {
 fn model_of(sessions: &Sessions, settings: &Settings, session: &str) -> Option<String> {
     let role: Role = sessions.list.get(session)?.role;
     Some(settings.models.get(role).to_owned())
+}
+
+/// Whether a Retry of `session` names the files its worktree left
+/// ([`retry_names_leftovers`](crate::flow::board::retry_names_leftovers)):
+/// a fix's Retry marked its ticket running already, keeping on its board what it was.
+fn names_leftovers(sessions: &Sessions, flows: &Flows, session: &str) -> bool {
+    let before = flows.boards.values().find_map(|b| b.retried.get(session)).map(|(_, before)| before);
+    sessions.saved.flows.iter().any(|f| crate::flow::board::retry_names_leftovers(f, session, before))
 }
 
 /// The role prompt a Retry gives a new session, made on the worker (an implementer's reads the

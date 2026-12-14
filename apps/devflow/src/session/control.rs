@@ -112,12 +112,26 @@ pub fn retry(
     unprompted: bool,
     on_new: impl FnOnce(&str),
 ) -> Result<Retried, Error> {
+    retry_with(client, session, model, dir, role_prompt, if unprompted { role_prompt } else { CONTINUE }, on_new)
+}
+
+/// [`retry`], prompting a session the server still has with `again` (its role prompt if it never
+/// got it, [`CONTINUE`], or what its worktree left: [`super::prompt::leftovers_prompt`]).
+pub fn retry_with(
+    client: &Client,
+    session: &str,
+    model: &str,
+    dir: &Path,
+    role_prompt: &str,
+    again: &str,
+    on_new: impl FnOnce(&str),
+) -> Result<Retried, Error> {
     if client.session_exists(session)? {
         let interrupted = client.active()?.iter().any(|s| s == session);
         if interrupted {
             client.interrupt(session)?;
         }
-        client.prompt(session, model, if unprompted { role_prompt } else { CONTINUE })?;
+        client.prompt(session, model, again)?;
         return Ok(Retried::Again { interrupted });
     }
     let new = client.create_session(dir)?;

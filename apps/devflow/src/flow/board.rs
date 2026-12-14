@@ -405,12 +405,53 @@ pub struct BranchFacts {
 /// uncommitted changes → waiting with that reason (also when there are commits); otherwise
 /// waiting, "no commits".
 pub fn branch_idle(facts: BranchFacts) -> Verdict {
+    branch_idle_named(facts, &[])
+}
+
+/// [`branch_idle`], naming the files left uncommitted (untracked ones too: what
+/// [`Repo::leftovers`](super::worktrees::Repo::leftovers) lists) in the reason: "uncommitted
+/// changes: Cargo.lock", at most [`NAMED_FILES`](crate::session::prompt::NAMED_FILES) of them,
+/// then how many more. Nothing compares this reason whole: [`waits_uncommitted`] reads its start.
+pub fn branch_idle_named(facts: BranchFacts, leftovers: &[String]) -> Verdict {
     if !facts.clean {
-        Verdict::new(TicketState::Waiting, Some(crate::t!("board.reason.uncommitted").to_owned()))
+        Verdict::new(TicketState::Waiting, Some(uncommitted_reason(leftovers)))
     } else if facts.ahead == 0 {
         Verdict::new(TicketState::Waiting, Some(crate::t!("board.reason.no_commits").to_owned()))
     } else {
         Verdict::new(TicketState::Review, None)
+    }
+}
+
+/// The reason a ticket waits on uncommitted changes, naming `files` if there are any.
+fn uncommitted_reason(files: &[String]) -> String {
+    let max = crate::session::prompt::NAMED_FILES;
+    if files.is_empty() {
+        return crate::t!("board.reason.uncommitted").to_owned();
+    }
+    let mut named = files.iter().take(max).cloned().collect::<Vec<_>>().join(", ");
+    if files.len() > max {
+        named = crate::t!("board.reason.more_files", files = named, count = files.len() - max);
+    }
+    crate::t!("board.reason.uncommitted_files", files = named)
+}
+
+/// Whether `reason` is a ticket's wait on uncommitted changes, with its files named or not (a
+/// reason saved before they were).
+pub fn waits_uncommitted(reason: &str) -> bool {
+    reason.starts_with(crate::t!("board.reason.uncommitted"))
+}
+
+/// Whether a Retry of `session` names the files its worktree left, instead of saying
+/// "Continue": it is an implementer's or a fix's, and its ticket waits on uncommitted changes.
+/// `before` is what the ticket was before this Retry marked it running (a fix's Retry does).
+pub fn retry_names_leftovers(flow: &FlowRecord, session: &str, before: Option<&Verdict>) -> bool {
+    let Some(record) = flow.sessions.iter().find(|s| s.id == session) else { return false };
+    let Some(ticket) = record.ticket.as_deref().filter(|_| matches!(record.role, Role::Implementer | Role::Fix)) else { return false };
+    let waits = |state: TicketState, reason: Option<&str>| state == TicketState::Waiting && reason.is_some_and(waits_uncommitted);
+    match flow.tickets.iter().find(|t| t.id == ticket) {
+        Some(t) if t.state == TicketState::Running => before.is_some_and(|v| waits(v.state, v.reason.as_deref())),
+        Some(t) => waits(t.state, t.reason.as_deref()),
+        None => false,
     }
 }
 
