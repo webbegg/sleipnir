@@ -19,6 +19,11 @@ anything; [ROADMAP.md](ROADMAP.md) says what each version brings.
   bundle-id`; the template ships the script and asks for its prefix.
 - **The desktop app in each release**, as `sleipnir-X.Y.Z-macos-universal.zip`. It isn't
   signed by an Apple Developer ID or notarized yet: macOS asks once before it opens.
+- **`sleipnir-cards`**: a new optional crate for cards an agent brings the person: the Void
+  theme (deep blue-black with an ice-cyan accent and ember for what is hot) and the card
+  document (typed blocks, actions, facts and a past card's outcome, checked by `Card::parse`).
+- **`sleipnir-ui`**: the card stack's motion tokens, `motion::{GLIDE, PAGE, DROP, ARRIVE}` with
+  their shifts and scales.
 
 ## [0.1.0] - 2026-12-14
 

@@ -14,6 +14,11 @@
 //! - A glyph or word that swaps in place (send ↔ stop, copy ↔ tick) goes on [`SWAP_IN`] and
 //!   leaves on [`SWAP_OUT`].
 //! - Nothing bounces, and nothing moves when only content changes.
+//! - A card stack's cards glide ([`GLIDE`]): paging slides the next card in [`PAGE_SHIFT`] on
+//!   [`PAGE`]; a closed card drops [`DROP_SHIFT`] to [`STACK_SCALE`] and fades on [`DROP`] while
+//!   the next rises [`RISE_SHIFT`] from [`STACK_SCALE`] on [`PAGE`]; a card on an empty stage
+//!   fades in, rising [`ARRIVE_SHIFT`] from [`ARRIVE_SCALE`], on [`ARRIVE`]. The stack's state
+//!   never waits for any of these.
 
 use rune::{Anim, Curve, Easing, Spring};
 
@@ -49,8 +54,29 @@ pub const HOVER_INTENT: f32 = 0.08;
 /// One element flying between two places (a shared-element flight, hex's `FLY`).
 pub const FLY: Spring = Spring::new(0.42, 0.0);
 
+/// The glide (`cubic-bezier(0.32, 0.72, 0, 1)`): off quickly, settling long and soft.
+pub const GLIDE: Easing = Easing::cubic(0.32, 0.72, 0.0, 1.0);
+/// A card stack paging, and the card behind a closed one coming forward.
+pub const PAGE: Curve = Curve::tween(0.3, GLIDE);
+/// A closed card dropping away.
+pub const DROP: Curve = Curve::tween(0.2, GLIDE);
+/// A card arriving on an empty stage.
+pub const ARRIVE: Curve = Curve::tween(0.42, GLIDE);
+/// How far (points) the next card slides in from the side it is paged to.
+pub const PAGE_SHIFT: f32 = 32.0;
+/// How far a closed card drops.
+pub const DROP_SHIFT: f32 = 10.0;
+/// How far the card behind a closed one rises.
+pub const RISE_SHIFT: f32 = 8.0;
+/// How far a card arriving on an empty stage rises.
+pub const ARRIVE_SHIFT: f32 = 12.0;
+/// The scale a closed card drops to, and the card behind it rises from.
+pub const STACK_SCALE: f32 = 0.97;
+/// The scale a card arriving on an empty stage grows from.
+pub const ARRIVE_SCALE: f32 = 0.98;
+
 /// Every token, named, for the gallery and docs: `(name, what moves, seconds)`.
-pub const TOKENS: [(&str, &str, f32); 9] = [
+pub const TOKENS: [(&str, &str, f32); 12] = [
     ("INSTANT", "Hover and press fills, menus opening", 0.0),
     ("HOVER_REVEAL", "What hover or focus reveals, fading in", 0.15),
     ("CONTROL", "A switch's thumb, a checkbox's mark", 0.2),
@@ -60,4 +86,7 @@ pub const TOKENS: [(&str, &str, f32); 9] = [
     ("SWAP_OUT", "The glyph or word it replaces leaving", 0.14),
     ("HOVER_INTENT", "Rest before a preview or peek opens", 0.08),
     ("FLY", "One element flying between two places", 0.42),
+    ("PAGE", "A card stack paging", 0.3),
+    ("DROP", "A closed card dropping away", 0.2),
+    ("ARRIVE", "A card arriving on an empty stage", 0.42),
 ];
