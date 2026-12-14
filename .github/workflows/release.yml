@@ -1,13 +1,20 @@
 name: release
 
 # Publishes a GitHub release when a `vX.Y.Z` tag is pushed, with that version's
-# CHANGELOG.md section as its notes (scripts/release-notes.py). The steps to cut
-# a release are in CONTRIBUTING.md. Nothing is built or uploaded: the release is
-# the tagged source.
+# CHANGELOG.md section as its notes (scripts/release-notes.py) and the desktop
+# app as a universal, ad-hoc-signed .app zip (scripts/bundle-macos.py). The
+# steps to cut a release are in CONTRIBUTING.md.
+#
+# A PR changing this workflow or the bundler builds the zip too (a dry run):
+# nothing is released.
 
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/bundle-macos.py
 
 permissions:
   contents: read
@@ -17,12 +24,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      # To create the release.
-      contents: write
+  # Builds with no write access; the release job, which has it, builds nothing.
+  bundle:
+    runs-on: macos-15
+    # Two cold release builds of Rune, one per architecture. No cache: a
+    # release is built from scratch.
+    timeout-minutes: 90
+    env:
+      CARGO_TERM_COLOR: always
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,6 +43,55 @@ jobs:
       # Only main is checked by CI on push and protected, so a tag elsewhere
       # (a branch, a fork's commit) is refused.
       - name: The tag is on main
+        if: github.event_name == 'push'
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not on main"
+            exit 1
+          fi
+
+      - name: Toolchain
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Bundle
+        run: python3 scripts/bundle-macos.py apps/desktop --universal --locked --out "$RUNNER_TEMP/bundle"
+
+      # The workspace version is the tag's (CONTRIBUTING.md), so the zip's
+      # name says the same version.
+      - name: The version is the tag's
+        if: github.event_name == 'push'
+        run: |
+          want="$RUNNER_TEMP/bundle/sleipnir-${GITHUB_REF_NAME#v}-macos-universal.zip"
+          if [ ! -f "$want" ]; then
+            echo "::error::no $(basename "$want"): is the workspace version ${GITHUB_REF_NAME#v}?"
+            ls "$RUNNER_TEMP/bundle"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-app
+          path: ${{ runner.temp }}/bundle/*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: bundle
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # To create the release.
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: The tag is on main
         run: |
           if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
             echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not on main"
@@ -41,6 +100,11 @@ jobs:
 
       - name: Notes
         run: python3 scripts/release-notes.py "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos-app
+          path: ${{ runner.temp }}/assets
 
       # The release attaches to wherever the tag points when it is created, so a
       # tag moved since this run started (force-pushed) is refused rather than
@@ -56,4 +120,5 @@ jobs:
           fi
           gh release create "$GITHUB_REF_NAME" --verify-tag \
             --title "Sleipnir $GITHUB_REF_NAME" \
-            --notes-file "$RUNNER_TEMP/notes.md"
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            "$RUNNER_TEMP"/assets/*.zip

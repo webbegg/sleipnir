@@ -14,6 +14,11 @@ anything; [ROADMAP.md](ROADMAP.md) says what each version brings.
   release tag, and [`docs/use-sleipnir.md`](docs/use-sleipnir.md) on depending on a tag. CI
   builds and tests an app made from it on every PR, and `scripts/check` keeps it on the repo's
   Rune rev, patches and toolchain.
+- **`scripts/bundle-macos.py`**: an app as a macOS `.app`, signed ad hoc, and a zip of it
+  (`--universal` for Apple silicon and Intel). The bundle id is `[package.metadata.sleipnir]
+  bundle-id`; the template ships the script and asks for its prefix.
+- **The desktop app in each release**, as `sleipnir-X.Y.Z-macos-universal.zip`. It isn't
+  signed by an Apple Developer ID or notarized yet: macOS asks once before it opens.
 
 ## [0.1.0] - 2026-12-14
 

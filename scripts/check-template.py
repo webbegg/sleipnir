@@ -15,7 +15,8 @@ workspace version. Fails (exit 16, naming each difference) unless
 - has every `https://github.com/webbegg/sleipnir` entry on `tag = "vX.Y.Z"`,
   the root `[workspace.package]` version,
 
-and its `rust-toolchain.toml` and `rustfmt.toml` are the root's, byte for byte,
+and its `rust-toolchain.toml`, `rustfmt.toml` and `scripts/bundle-macos.py` are
+the root's, byte for byte,
 and every Sleipnir tag the docs name (`--tag vX.Y.Z`, `tag = "vX.Y.Z"` in
 README.md, docs/use-sleipnir.md and the template's cargo-generate.toml) is it.
 `scripts/try-template.py` builds it; how to use it is in docs/use-sleipnir.md.
@@ -31,7 +32,7 @@ from pathlib import Path
 FAIL_EXIT = 16
 RUNE = "https://github.com/anomalyco/rune"
 SLEIPNIR = "https://github.com/webbegg/sleipnir"
-SAME_FILES = ("rust-toolchain.toml", "rustfmt.toml")
+SAME_FILES = ("rust-toolchain.toml", "rustfmt.toml", "scripts/bundle-macos.py")
 DOCS = ("README.md", "docs/use-sleipnir.md", "templates/app/cargo-generate.toml")
 DOC_TAG = re.compile(r'(?:--tag\s+|\btag\s*=\s*")(v\d+\.\d+\.\d+)')
 
@@ -148,7 +149,7 @@ def main(argv):
     if errors:
         print("The template builds against a tag: keep it on that tag's Rune, patches and toolchain.")
         return FAIL_EXIT
-    print("template: on %s, Rune %s, %d patches, toolchain and rustfmt agree" % (tag, pin[:12], len(patched)))
+    print("template: on %s, Rune %s, %d patches, toolchain, rustfmt and bundler agree" % (tag, pin[:12], len(patched)))
     return 0
 
 

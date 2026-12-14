@@ -8,8 +8,9 @@
 
 [template]
 cargo_generate_version = ">=0.26.0"
-# Copied as written: Rust's `{{` would read as a placeholder.
-exclude = ["src/lib.rs"]
+# Copied as written: Rust's `{{` would read as a placeholder, and the bundler
+# is kept equal to Sleipnir's own.
+exclude = ["src/lib.rs", "scripts/bundle-macos.py"]
 
 [placeholders.title]
 type = "string"
@@ -17,3 +18,9 @@ prompt = "The app's name, as its sidebar, About and window title show it (no \" 
 default = "My App"
 # It goes into JSON and Rust strings as written.
 regex = '^[^"\\]+$'
+
+[placeholders.bundle_prefix]
+type = "string"
+prompt = "A reverse-DNS prefix you own, for the macOS bundle id (it gets .<project-name>)"
+default = "com.example"
+regex = '^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*$'

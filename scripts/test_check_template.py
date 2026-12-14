@@ -50,6 +50,7 @@ naga = {{ git = "{RUNE}", rev = "{REV}" }}
 
 TOOLCHAIN = '[toolchain]\nchannel = "1.99.1"\n'
 RUSTFMT = "max_width = 150\n"
+BUNDLER = "print('bundle')\n"
 
 
 class CheckTemplate(unittest.TestCase):
@@ -63,7 +64,15 @@ class CheckTemplate(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def write(self, root_toml, app_toml, toolchain=TOOLCHAIN, app_toolchain=TOOLCHAIN, app_rustfmt=RUSTFMT):
+    def write(self, root_toml, app_toml, toolchain=TOOLCHAIN, app_toolchain=TOOLCHAIN, app_rustfmt=RUSTFMT, app_bundler=BUNDLER):
+        for folder in (self.root, self.app):
+            (folder / "scripts").mkdir(exist_ok=True)
+        (self.root / "scripts" / "bundle-macos.py").write_text(BUNDLER)
+        bundler = self.app / "scripts" / "bundle-macos.py"
+        if app_bundler is None:
+            bundler.unlink(missing_ok=True)
+        else:
+            bundler.write_text(app_bundler)
         (self.root / "Cargo.toml").write_text(root_toml)
         (self.root / "rust-toolchain.toml").write_text(toolchain)
         (self.root / "rustfmt.toml").write_text(RUSTFMT)
@@ -122,6 +131,14 @@ class CheckTemplate(unittest.TestCase):
     def test_a_different_rustfmt_config_fails(self):
         self.write(ROOT_TOML, APP_TOML, app_rustfmt="max_width = 100\n")
         self.assert_fails_with("rustfmt.toml")
+
+    def test_a_different_bundler_fails(self):
+        self.write(ROOT_TOML, APP_TOML, app_bundler=BUNDLER + "# changed\n")
+        self.assert_fails_with("templates/app/scripts/bundle-macos.py: differs")
+
+    def test_a_missing_bundler_fails(self):
+        self.write(ROOT_TOML, APP_TOML, app_bundler=None)
+        self.assert_fails_with("templates/app/scripts/bundle-macos.py: differs")
 
     def test_a_doc_naming_another_tag_fails_with_its_line(self):
         (self.root / "docs").mkdir()
