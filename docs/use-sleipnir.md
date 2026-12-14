@@ -80,9 +80,14 @@ bundle-id = "com.example.my-app"
 
 The app is **signed ad hoc**: macOS can tell it hasn't been changed since, but not who made
 it, so it asks before a downloaded copy first opens. Tell people how to get past that once:
-macOS 15 and later: open it once, close the dialog that says Apple couldn't check it,
-then **System Settings › Privacy & Security › Open Anyway**. Earlier macOS: Control-click the
-app › **Open**.
+
+- **macOS 15 and later:** open it once and close the dialog that says Apple couldn't check it,
+  then **System Settings › Privacy & Security › Open Anyway** (shown for about an hour after
+  that attempt) and confirm with an administrator's password.
+- **Earlier macOS:** Control-click the app › **Open**.
+- **If macOS says the app "is damaged"**, its seal was broken on the way (an unzip tool that
+  changed its files, say): unzip it again with Finder, or, trusting where it came from, clear
+  the download mark with `xattr -dr com.apple.quarantine /path/to/App.app`.
 
 Signing with an Apple Developer ID and notarizing removes that step; Sleipnir doesn't do it
 yet ([ROADMAP.md](../ROADMAP.md)).

@@ -73,6 +73,7 @@ class Pure(unittest.TestCase):
     def test_the_short_version_is_its_numeric_part(self):
         self.assertEqual(bundle_macos.short_version("0.3.0"), "0.3.0")
         self.assertEqual(bundle_macos.short_version("1.2.3-rc.1+build.5"), "1.2.3")
+        self.assertEqual(bundle_macos.short_version("1.2.3.4"), "1.2.3")
 
     def test_the_app_reads_id_and_name_from_sleipnir_json(self):
         self.assertEqual(bundle_macos.app_of('{"format": 1, "id": "demo", "name": "Demo App", "windows": []}'), ("demo", "Demo App"))
@@ -89,22 +90,29 @@ class Pure(unittest.TestCase):
         self.assertEqual(plist["CFBundleExecutable"], "demo")
         self.assertEqual(plist["CFBundlePackageType"], "APPL")
         self.assertEqual(plist["CFBundleShortVersionString"], "1.2.3")
-        self.assertEqual(plist["CFBundleVersion"], "1.2.3-rc.1")
+        # Both are up to three integers: macOS refuses or misorders anything else.
+        self.assertEqual(plist["CFBundleVersion"], "1.2.3")
         self.assertEqual(plist["LSMinimumSystemVersion"], "11.0")
         self.assertIs(plist["NSHighResolutionCapable"], True)
 
     def test_the_archive_is_named_by_id_version_and_architecture(self):
         self.assertEqual(bundle_macos.archive_name("demo", "0.3.0", "universal"), "demo-0.3.0-macos-universal.zip")
 
-    def test_the_built_binary_path_follows_cargo_s_layout(self):
-        t = Path("/t")
-        self.assertEqual(bundle_macos.built(t, "release", None, "demo"), t / "release" / "demo")
-        self.assertEqual(bundle_macos.built(t, "dev", None, "demo"), t / "debug" / "demo")
-        self.assertEqual(bundle_macos.built(t, "dist", "aarch64-apple-darwin", "demo"), t / "aarch64-apple-darwin" / "dist" / "demo")
+    def test_the_binary_is_the_one_cargo_reports(self):
+        lines = "\n".join([
+            json.dumps({"reason": "compiler-artifact", "target": {"name": "demo_app", "kind": ["lib"]}, "executable": None}),
+            json.dumps({"reason": "compiler-artifact", "target": {"name": "demo", "kind": ["bin"]}, "executable": "/t/x/demo"}),
+            json.dumps({"reason": "build-finished", "success": True}),
+            "not json",
+        ])
+        self.assertEqual(bundle_macos.executable(lines, "demo"), Path("/t/x/demo"))
+        with self.assertRaises(SystemExit):
+            bundle_macos.executable(lines, "other")
 
 
 # A stand-in for cargo: `metadata` prints $STUB_METADATA; `build` copies
-# /usr/bin/true to where cargo would put the binary. Each call is logged.
+# /usr/bin/true to an unusual folder (as a build.target or the bench profile
+# would) and reports it as cargo does. Each call is logged.
 STUB_CARGO = r"""#!/usr/bin/env python3
 import json, os, shutil, sys
 args = sys.argv[1:]
@@ -120,10 +128,13 @@ if args[0] == "build":
     profile = args[args.index("--profile") + 1]
     target = args[args.index("--target") + 1] if "--target" in args else None
     bin_name = args[args.index("--bin") + 1]
-    folder = {"dev": "debug"}.get(profile, profile)
-    out = os.path.join(meta["target_directory"], *([target] if target else []), folder)
+    out = os.path.join(meta["target_directory"], target or "host", "stub-" + profile)
     os.makedirs(out, exist_ok=True)
-    shutil.copy("/usr/bin/true", os.path.join(out, bin_name))
+    exe = os.path.join(out, bin_name)
+    shutil.copy("/usr/bin/true", exe)
+    assert "--message-format=json-render-diagnostics" in args
+    print(json.dumps({"reason": "compiler-artifact", "target": {"name": bin_name, "kind": ["bin"]}, "executable": exe}))
+    print(json.dumps({"reason": "build-finished", "success": True}))
     sys.exit(0)
 sys.exit(99)
 """
@@ -226,6 +237,7 @@ class EndToEnd(unittest.TestCase):
         lipo = [c for c in self.calls() if c.startswith("lipo")]
         self.assertEqual(len(lipo), 1)
         self.assertTrue((self.target / "bundle" / "demo-0.3.0-macos-universal.zip").exists())
+        self.assertEqual(sorted(p.name for p in (self.target / "bundle").iterdir()), ["Demo App.app", "demo-0.3.0-macos-universal.zip"])
 
     def test_the_dev_profile_bundles_the_debug_build(self):
         r = self.bundle("--profile", "dev")
@@ -256,6 +268,15 @@ class EndToEnd(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0, r.stdout)
         self.assertIn("isn't an app bundle", r.stdout)
         self.assertEqual((theirs / "notes.txt").read_text(), "mine")
+
+    def test_another_app_of_the_same_name_is_left_alone(self):
+        theirs = self.target / "bundle" / "Demo App.app" / "Contents"
+        theirs.mkdir(parents=True)
+        (theirs / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.someone.else"}))
+        r = self.bundle()
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertIn("com.someone.else", r.stdout)
+        self.assertTrue((theirs / "Info.plist").exists())
 
     def test_a_failed_build_stops_before_bundling(self):
         r = self.bundle(STUB_FAIL="build")

@@ -78,9 +78,9 @@ The first build fetches and compiles Rune, so give it a few minutes.
 
 Or download the desktop app: each [release](https://github.com/webbegg/sleipnir/releases) from
 0.3.0 has `sleipnir-X.Y.Z-macos-universal.zip`, for Apple silicon and Intel. It is signed ad
-hoc, not by an Apple Developer ID, so macOS asks before it first opens. macOS 15 and later: open it once, close the dialog that says Apple couldn't check it,
-then **System Settings › Privacy & Security › Open Anyway**. Earlier macOS: Control-click the
-app › **Open**.
+hoc, not by an Apple Developer ID, so macOS asks before it first opens: on macOS 15 and later,
+open it once, close the dialog, then **System Settings › Privacy & Security › Open Anyway**
+([more](docs/use-sleipnir.md#ship-it-as-a-app)).
 
 ## Build an app
 

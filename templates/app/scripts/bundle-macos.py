@@ -34,6 +34,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections import namedtuple
 from pathlib import Path
 
@@ -89,8 +90,9 @@ def check_identifier(identifier):
 
 
 def short_version(version):
-    """CFBundleShortVersionString takes numbers and dots only."""
-    m = re.match(r"\d+(\.\d+)*", version)
+    """Up to three integers: all CFBundleVersion and CFBundleShortVersionString take
+    (`1.2.3-rc.1` is `1.2.3`)."""
+    m = re.match(r"\d+(\.\d+){0,2}", version)
     if not m:
         fail("version %r doesn't start with a number" % version)
     return m.group(0)
@@ -117,7 +119,7 @@ def info_plist(name, identifier, executable, version, min_os):
         "CFBundleName": name,
         "CFBundlePackageType": "APPL",
         "CFBundleShortVersionString": short_version(version),
-        "CFBundleVersion": version,
+        "CFBundleVersion": short_version(version),
         "LSMinimumSystemVersion": min_os,
         "NSHighResolutionCapable": True,
         "NSPrincipalClass": "NSApplication",
@@ -128,10 +130,33 @@ def archive_name(app_id, version, arch):
     return "%s-%s-macos-%s.zip" % (app_id, version, arch)
 
 
-def built(target_dir, profile, target, bin_name):
-    """Where `cargo build --profile <profile> [--target <target>]` puts `bin_name`."""
-    folder = "debug" if profile == "dev" else profile
-    return Path(target_dir).joinpath(*([target] if target else []), folder, bin_name)
+def executable(messages, bin_name):
+    """The binary `bin_name` in `cargo build --message-format=json` output: where
+    cargo put it, whatever its profile, target or config."""
+    found = None
+    for line in messages.splitlines():
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            continue
+        target = msg.get("target") or {}
+        if msg.get("reason") == "compiler-artifact" and target.get("name") == bin_name and "bin" in target.get("kind", []):
+            found = msg.get("executable") or found
+    if not found:
+        fail("cargo built no binary %r" % bin_name)
+    return Path(found)
+
+
+def build_one(cmd, bin_name):
+    """Runs `cargo build` (its progress and diagnostics on stderr, as usual) and
+    returns the binary's path."""
+    cmd = cmd + ["--message-format=json-render-diagnostics"]
+    print("==> " + " ".join(cmd), flush=True)
+    done = subprocess.run(cmd, stdout=subprocess.PIPE, universal_newlines=True)
+    if done.returncode != 0:
+        print("bundle-macos: `cargo build` failed (exit %d)" % done.returncode, flush=True)
+        sys.exit(done.returncode)
+    return executable(done.stdout, bin_name)
 
 
 def host_arch():
@@ -139,11 +164,19 @@ def host_arch():
 
 
 def assemble(out, name, exe, plist):
-    """Writes `<out>/<name>.app` around `exe`, replacing one an earlier run wrote."""
+    """Writes `<out>/<name>.app` around `exe`, replacing only the same app (its
+    bundle identifier), as an earlier run wrote."""
     app = out / (name + ".app")
-    if app.is_symlink() or (app.exists() and not (app / "Contents" / "Info.plist").is_file()):
+    info = app / "Contents" / "Info.plist"
+    if app.is_symlink() or (app.exists() and not info.is_file()):
         fail("%s is in the way and isn't an app bundle; move it" % app)
     if app.exists():
+        try:
+            theirs = plistlib.loads(info.read_bytes()).get("CFBundleIdentifier")
+        except Exception:
+            theirs = None
+        if theirs != plist["CFBundleIdentifier"]:
+            fail("%s is another app (%s); move it or pick another --out" % (app, theirs or "no identifier"))
         shutil.rmtree(app)
     macos = app / "Contents" / "MacOS"
     macos.mkdir(parents=True)
@@ -190,24 +223,22 @@ def main(argv):
     if args.locked:
         build.append("--locked")
     out = Path(args.out).resolve() if args.out else target_dir / "bundle"
-    if args.universal:
-        for target in TARGETS:
-            run(build + ["--target", target])
-        out.mkdir(parents=True, exist_ok=True)
-        exe = out / (bin_name + "-universal")
-        run(["lipo", "-create"] + [str(built(target_dir, args.profile, t, bin_name)) for t in TARGETS] + ["-output", str(exe)])
-        arch = "universal"
-    else:
-        run(build)
-        exe = built(target_dir, args.profile, None, bin_name)
-        arch = host_arch()
-    out.mkdir(parents=True, exist_ok=True)
-
     min_os = os.environ.get("MACOSX_DEPLOYMENT_TARGET") or DEFAULT_MIN_OS
     plist = info_plist(name=name, identifier=pkg.bundle_id, executable=bin_name, version=pkg.version, min_os=min_os)
-    app = assemble(out, name, exe, plist)
     if args.universal:
-        exe.unlink()
+        slices = [str(build_one(build + ["--target", t], bin_name)) for t in TARGETS]
+        target_dir.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=str(target_dir)) as work:
+            exe = Path(work) / bin_name
+            run(["lipo", "-create"] + slices + ["-output", str(exe)])
+            out.mkdir(parents=True, exist_ok=True)
+            app = assemble(out, name, exe, plist)
+        arch = "universal"
+    else:
+        exe = build_one(build, bin_name)
+        out.mkdir(parents=True, exist_ok=True)
+        app = assemble(out, name, exe, plist)
+        arch = host_arch()
     run(["codesign", "--force", "--sign", "-", str(app)])
     run(["codesign", "--verify", "--strict", str(app)])
     archive = out / archive_name(app_id, pkg.version, arch)

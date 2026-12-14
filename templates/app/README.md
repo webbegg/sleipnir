@@ -53,8 +53,9 @@ bundle id is `bundle-id` in `Cargo.toml`.
 
 The signature is ad hoc: macOS knows the app wasn't changed, but not who made it, so it asks
 before a downloaded copy first opens. On macOS 15 and later, open it once, close the dialog,
-then **System Settings › Privacy & Security › Open Anyway**; on earlier macOS, Control-click
-the app › **Open**. Signing with an Apple Developer ID and notarizing it removes that step.
+then **System Settings › Privacy & Security › Open Anyway** and confirm with an administrator's
+password; on earlier macOS, Control-click the app › **Open**. If macOS says it "is damaged", it
+was changed on the way: unzip it again with Finder. Signing with an Apple Developer ID and notarizing it removes that step.
 
 ## Moving to a newer Sleipnir
 
