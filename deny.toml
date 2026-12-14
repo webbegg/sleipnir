@@ -1,7 +1,7 @@
 # Dependency policy, checked by `.github/workflows/security.yml`
-# (`cargo deny check advisories bans sources`) on every pull request, on main,
-# and weekly, since new advisories land with no change here.
-# Locally: `cargo install cargo-deny --locked && cargo deny check advisories bans sources`.
+# (`cargo deny check advisories bans licenses sources`) on every pull request, on
+# main, and weekly, since new advisories land with no change here.
+# Locally: `cargo install cargo-deny --locked && cargo deny check advisories bans licenses sources`.
 
 [graph]
 # Every feature's dependencies. No `targets` list, so every platform's
@@ -14,6 +14,30 @@ all-features = true
 # ours to replace. To accept an advisory, add it to `ignore` with a reason:
 # ignore = [{ id = "RUSTSEC-YYYY-NNNN", reason = "…" }]
 unmaintained = "workspace"
+
+[licenses]
+# Every dependency's license must be one of these (an `A OR B` crate needs one
+# of them). All are permissive and compatible with Sleipnir's MIT, except
+# MPL-2.0: file-level copyleft, fine to link, but changes to that crate's own
+# files stay MPL. A new license fails here until it is read and added on purpose.
+confidence-threshold = 0.93
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    # spellbook, through Rune's spell checking.
+    "MPL-2.0",
+]
+
+[licenses.private]
+# The workspace's own crates are `publish = false`; their license is the repo's.
+ignore = true
 
 [bans]
 multiple-versions = "allow"

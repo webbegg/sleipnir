@@ -1,0 +1,51 @@
+name: release
+
+# Publishes a GitHub release when a `vX.Y.Z` tag is pushed, with that version's
+# CHANGELOG.md section as its notes (scripts/release-notes.py). The steps to cut
+# a release are in CONTRIBUTING.md. Nothing is built or uploaded: the release is
+# the tagged source.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # To create the release.
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # main's history, to check the tag is on it.
+          fetch-depth: 0
+
+      # Only main is checked by CI on push and protected, so a tag elsewhere
+      # (a branch, a fork's commit) is refused.
+      - name: The tag is on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not on main"
+            exit 1
+          fi
+
+      - name: Notes
+        run: python3 scripts/release-notes.py "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" --verify-tag
+          --title "Sleipnir $GITHUB_REF_NAME"
+          --notes-file "$RUNNER_TEMP/notes.md"

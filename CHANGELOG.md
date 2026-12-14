@@ -1,0 +1,43 @@
+# Changelog
+
+What changes between releases of Sleipnir, its crates and apps. All crates share one version
+(`[workspace.package]` in `Cargo.toml`). The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow the policy in
+[CONTRIBUTING.md](CONTRIBUTING.md#versions-and-releases). Before 1.0, a minor version may break
+anything; [ROADMAP.md](ROADMAP.md) says what each version brings.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-14
+
+The first tagged release: what the repository held when it went public, renamed from Orcflow to
+Sleipnir (#115). Nothing is published to crates.io; depend on the tag from git.
+
+### Added
+
+- **`sleipnir-shell`**: the app shell (window, sidebar, palette, settings, toasts, tray), the
+  plugin host, `AppDef` and `run`, `Worker` and `Supervisor`, and `testing` (scene checks,
+  goldens, `--snap`).
+- **`sleipnir-kernel`**, **`sleipnir-settings`**, **`sleipnir-plugin`**, **`sleipnir-i18n`**:
+  registries and commands, the settings model and its file store, plugin manifests and
+  lifecycle, and compile-time checked UI strings.
+- **`sleipnir-ui`**: the design system, from palette, themes and tokens to components, content,
+  typography and motion.
+- **`sleipnir-chat`**: a chat timeline (with `VirtualTimeline` for long conversations), the
+  composer, tool calls, activity groups, the streaming reveal, mention and command suggestions,
+  and permission and question docks.
+- **`sleipnir-editor`**: a virtualised code view, find, an editor, and a diff viewer with a
+  keyboard line cursor and line comments.
+- **`sleipnir-terminal`**: an embedded terminal on `alacritty_terminal`'s parser and grid.
+- **`sleipnir-blocks`**: onboarding, a feature store, what's new, state pages and app screens.
+- **`sleipnir-window-list`**: the OS's list of windows (macOS).
+- **Apps**: the reference `desktop` app with example plugins, the `gallery` of every
+  component, the `starter` and `menubar` templates, and **Devflow**, a working prototype of a
+  dev-session orchestrator on an opencode server, with a live end-to-end driver (#135, #137).
+- **Project**: `scripts/check` (format, file size, Rune pin, clippy, rustdoc, tests), golden
+  images for every app, CI on macOS with a Windows compile check (#120), cargo-deny, zizmor,
+  Dependabot (#116), a code of conduct (#121), a roadmap (#136), this changelog and a release
+  workflow that publishes a GitHub release from a `v*` tag.
+
+[Unreleased]: https://github.com/webbegg/sleipnir/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/webbegg/sleipnir/releases/tag/v0.1.0
