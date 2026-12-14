@@ -6,7 +6,8 @@
 //! What a turn did (P7b): [`tool`] a tool call's row, [`card`] the console and changed files it
 //! opens to, [`activity`] a turn's steps folded into one line, [`reveal`] a streaming reply's pace.
 //! The input side (P7c): [`suggest`] the `@` mention and `/` command lists over the composer,
-//! [`dock`] a permission request or a question taking the composer's place.
+//! [`dock`] a permission request or a question taking the composer's place. For a home stage:
+//! [`prompt`] a field that grows from a pill.
 //!
 //! Each piece is a builder keyed in `new` that ends in `.build(t: Theme) -> El`, like every
 //! component: stateless (the transcript, what is open and where the timeline holds belong to
@@ -23,6 +24,7 @@ pub mod card;
 pub mod composer;
 pub mod dock;
 pub mod message;
+pub mod prompt;
 pub mod reveal;
 pub mod suggest;
 pub mod timeline;

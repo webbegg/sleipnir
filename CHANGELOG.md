@@ -19,6 +19,9 @@ anything; [ROADMAP.md](ROADMAP.md) says what each version brings.
   bundle-id`; the template ships the script and asks for its prefix.
 - **The desktop app in each release**, as `sleipnir-X.Y.Z-macos-universal.zip`. It isn't
   signed by an Apple Developer ID or notarized yet: macOS asks once before it opens.
+- **`sleipnir-chat`**: `prompt`, for a home stage instead of a chat: `PromptPill`, a field that
+  grows from a pill into a rounded box and reports its height, and `LastTurn`, the last prompt
+  and reply cut at whole words.
 
 ## [0.1.0] - 2026-12-14
 
