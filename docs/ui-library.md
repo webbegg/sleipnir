@@ -306,6 +306,17 @@ press or a paste brings a view in the history back to the screen; output does no
 reading it. Not built yet: input-method composition, scrolling while a drag runs past the edge,
 box-drawing glyphs as vectors, find, links.
 
+### Cards (`sleipnir-cards`, an optional crate)
+
+| Component | Source |
+| --- | --- |
+| `void`: the Void theme (a deep blue-black, blue-white in light, with two colour families: an ice-cyan accent for what is calm and ok, ember for warning and working, danger beside it; everything else neutral), `register` adds it to the theme list | new |
+| `doc`: Card (the card document an agent sends: typed blocks (answer, paragraph, figure, folded details, question), actions, facts and a past card's outcome; `Card::parse` refuses unknown fields and parts that don't fit together, naming them; its `Chip` is derived: the app's own cards are attentions, a card with actions a decision, one without a note) | new |
+
+Cards are how an agent brings the person something it needs them to see or decide, one at a
+time, instead of a stream of chat. The crate builds on `sleipnir-ui` alone. The stack's motion
+lives with the other tokens (`motion::{GLIDE, PAGE, DROP, ARRIVE}` and their shifts and scales).
+
 ## Phases
 
 | Phase | Delivers |

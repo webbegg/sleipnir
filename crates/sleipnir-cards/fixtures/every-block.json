@@ -1,0 +1,84 @@
+{
+  "id": "card-every-block",
+  "title": "Two ways to fix the flaky login test",
+  "author": "crewmate",
+  "you_asked": "Why does the login test fail on CI?",
+  "revision": { "number": 2, "new": ["why", "pick"] },
+  "blocks": [
+    { "id": "lead", "type": "answer", "text": "The test races the session cookie; either wait for it or stub the clock." },
+    { "id": "why", "type": "paragraph", "markdown": "The cookie lands **after** the redirect on slow runners." },
+    {
+      "id": "runs",
+      "type": "figure",
+      "caption": "Failures per 100 runs",
+      "figure": { "kind": "bars", "unit": "runs", "items": [{ "label": "CI", "value": 12.0 }, { "label": "Local", "value": 1.0 }] }
+    },
+    {
+      "id": "trend",
+      "type": "figure",
+      "figure": { "kind": "chart", "x_labels": ["Mon", "Tue", "Wed"], "series": [{ "name": "failures", "values": [3.0, 5.0, 4.0] }] }
+    },
+    {
+      "id": "options",
+      "type": "figure",
+      "figure": { "kind": "table", "columns": ["Way", "Cost"], "rows": [["Wait for cookie", "+40 ms"], ["Stub the clock", "none"]] }
+    },
+    {
+      "id": "patch",
+      "type": "figure",
+      "figure": { "kind": "diff", "path": "tests/login.rs", "patch": "@@ -1,2 +1,2 @@\n-sleep(10);\n+wait_for_cookie();\n" }
+    },
+    { "id": "snippet", "type": "figure", "figure": { "kind": "code", "language": "rust", "text": "wait_for_cookie();" } },
+    { "id": "plain", "type": "figure", "figure": { "kind": "code", "text": "no language" } },
+    {
+      "id": "shots",
+      "type": "figure",
+      "caption": "The login page",
+      "figure": {
+        "kind": "pictures",
+        "items": [
+          { "image": "login-before", "width": 640, "height": 400, "caption": "Before", "side": "before" },
+          { "image": "login-after", "width": 640, "height": 400, "side": "after" },
+          { "image": "login-new", "width": 320, "height": 200 }
+        ]
+      }
+    },
+    {
+      "id": "more",
+      "type": "details",
+      "summary": "How it was checked",
+      "blocks": [
+        { "type": "answer", "text": "Ran the test 500 times." },
+        { "type": "paragraph", "markdown": "No failure after the fix." },
+        { "type": "figure", "figure": { "kind": "code", "text": "cargo test login -- --repeat 500" } }
+      ]
+    },
+    {
+      "id": "pick",
+      "type": "question",
+      "label": "Which way?",
+      "kind": "single",
+      "options": [{ "id": "wait", "label": "Wait for the cookie" }, { "id": "stub", "label": "Stub the clock" }],
+      "recommended": ["wait"],
+      "required": true
+    },
+    {
+      "id": "also",
+      "type": "question",
+      "label": "Also do",
+      "kind": "multi",
+      "options": [{ "id": "retry", "label": "Add a retry" }, { "id": "log", "label": "Log the timing" }]
+    },
+    { "id": "note", "type": "question", "label": "Anything else?", "kind": "text" }
+  ],
+  "actions": [{ "id": "go", "label": "Fix it", "primary": true }, { "id": "later", "label": "Not now" }],
+  "facts": {
+    "states": [
+      { "kind": "checks", "state": "failing", "words": "1 check failing", "detail": "12 passed, 1 failed in 3m 10s" },
+      { "kind": "review", "state": "passed", "words": "Reviewed" },
+      { "kind": "batch", "state": "running", "words": "Batch running" },
+      { "kind": "override", "state": "waiting", "words": "Waiting on you" }
+    ],
+    "reference": { "project": "orcflow", "pr_label": "#142", "pr_url": "https://github.com/o/r/pull/142", "added": 316, "removed": 13, "care": "careful" }
+  }
+}
