@@ -38,8 +38,9 @@ with open(os.environ["STUB_LOG"], "a") as log:
 if os.environ.get("STUB_BUNDLE_FAIL"):
     sys.exit(3)
 version = re.search(r'version = "([^"]+)"', open("Cargo.toml").read()).group(1)
+app_id = json.load(open(os.path.join(args[0], "sleipnir.json")))["id"]
 out = args[args.index("--out") + 1]
-open(os.path.join(out, "sleipnir-%s-macos-universal.zip" % version), "w").write("zip")
+open(os.path.join(out, "%s-%s-macos-universal.zip" % (app_id, version)), "w").write("zip")
 '''
 
 # `gh release view` prints $STUB_RELEASE (or fails when it is unset); every
@@ -63,8 +64,19 @@ class Pure(unittest.TestCase):
         for bad in ("0.3.0", "v0.3", "v0.3.0-rc.1", "main"):
             self.assertFalse(release_app.TAG.match(bad), bad)
 
-    def test_the_zip_is_named_by_the_version(self):
-        self.assertEqual(release_app.zip_name("0.3.0"), "sleipnir-0.3.0-macos-universal.zip")
+    def test_the_zip_is_named_by_the_app_s_id_and_version(self):
+        self.assertEqual(release_app.zip_name("sleipnir", "0.3.0"), "sleipnir-0.3.0-macos-universal.zip")
+
+    def test_the_github_repo_is_read_from_origin_s_url(self):
+        for url in (
+            "https://github.com/webbegg/sleipnir.git",
+            "https://github.com/webbegg/sleipnir",
+            "git@github.com:webbegg/sleipnir.git",
+            "ssh://git@github.com/webbegg/sleipnir.git",
+        ):
+            self.assertEqual(release_app.github_repo(url), "webbegg/sleipnir", url)
+        for url in ("/tmp/origin.git", "https://gitlab.com/a/b.git", "https://github.com/webbegg"):
+            self.assertIsNone(release_app.github_repo(url), url)
 
     def test_an_attached_app_is_found_by_name(self):
         view = json.dumps({"assets": [{"name": "notes.txt"}, {"name": "sleipnir-0.3.0-macos-universal.zip"}]})
@@ -98,6 +110,9 @@ class EndToEnd(unittest.TestCase):
             STUB_LOG=str(self.log),
             CARGO_TARGET_DIR=str(self.target),
         )
+        # Not the repo these tests run in (from a git hook, say).
+        for var in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR", "GIT_ALTERNATE_OBJECT_DIRECTORIES"):
+            self.env.pop(var, None)
         self.env.pop("MACOSX_DEPLOYMENT_TARGET", None)
         self.env.pop("STUB_RELEASE", None)
         self.origin = self.tmp / "origin.git"
@@ -110,11 +125,20 @@ class EndToEnd(unittest.TestCase):
         for name in ("release-app.py", "release-notes.py"):
             shutil.copy(HERE / name, scripts / name)
         (scripts / "bundle-macos.py").write_text(BUNDLER)
+        app = self.repo / "apps" / "desktop"
+        app.mkdir(parents=True)
+        (app / "sleipnir.json").write_text(json.dumps({"format": 1, "id": "sleipnir", "name": "Sleipnir"}))
         self.commit("0.3.0", "tagged")
 
     def git(self, cwd, *args):
         return subprocess.run(
-            ["git"] + list(args), cwd=str(cwd), env=self.env, check=True, stdout=subprocess.PIPE, universal_newlines=True
+            ["git"] + list(args),
+            cwd=str(cwd),
+            env=self.env,
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
         ).stdout.strip()
 
     def commit(self, version, mark, push=True):
@@ -130,6 +154,8 @@ class EndToEnd(unittest.TestCase):
         self.git(self.repo, "push", "--quiet", "origin", "refs/tags/%s" % name)
 
     def run_script(self, *args, release=None):
+        if args and not args[0].startswith("--dry-run"):
+            args = ("--repo", "webbegg/sleipnir") + args
         env = dict(self.env)
         if release is not None:
             env["STUB_RELEASE"] = json.dumps(release)
@@ -168,9 +194,11 @@ class EndToEnd(unittest.TestCase):
         target = self.target.resolve()
         self.assertEqual(build["target"], str(target))
         self.assertEqual(build["min_os"], "11.0")
-        zip_path = target / "release-app" / "sleipnir-0.3.0-macos-universal.zip"
+        zip_path = target / "bundle" / "sleipnir-0.3.0-macos-universal.zip"
         self.assertTrue(zip_path.is_file())
-        self.assertEqual(self.uploads(), [["release", "upload", "v0.3.0", str(zip_path)]])
+        self.assertEqual(self.uploads(), [["release", "upload", "v0.3.0", str(zip_path), "-R", "webbegg/sleipnir"]])
+        views = [c["gh"] for c in self.calls() if c.get("gh", [])[:2] == ["release", "view"]]
+        self.assertEqual([v[-2:] for v in views], [["-R", "webbegg/sleipnir"]])
         self.assertEqual(len(self.worktrees()), 1, "the build's worktree is removed")
 
     def test_a_dry_run_builds_main_and_uploads_nothing(self):
@@ -179,8 +207,16 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout)
         [build] = self.builds()
         self.assertEqual(build["mark"], "on main")
-        self.assertTrue((self.target / "release-app" / "sleipnir-0.3.0-macos-universal.zip").is_file())
+        self.assertTrue((self.target / "bundle" / "sleipnir-0.3.0-macos-universal.zip").is_file())
         self.assertEqual([c for c in self.calls() if "gh" in c], [])
+        self.assertIn(self.git(self.repo, "rev-parse", "HEAD"), r.stdout, "it names the commit to tag")
+
+    def test_a_dry_run_ignores_a_local_tag_that_differs_from_origin_s(self):
+        self.tag("v0.3.0")
+        self.git(self.repo, "tag", "-d", "v0.3.0")
+        self.git(self.repo, "tag", "-a", "v0.3.0", "-m", "other", "HEAD")
+        r = self.run_script("--dry-run")
+        self.assertEqual(r.returncode, 0, r.stdout)
         self.assertEqual(len(self.worktrees()), 1)
 
     def test_the_target_dir_defaults_to_the_main_checkout_s(self):
@@ -188,7 +224,8 @@ class EndToEnd(unittest.TestCase):
         r = self.run_script("--dry-run")
         self.assertEqual(r.returncode, 0, r.stdout)
         [build] = self.builds()
-        self.assertEqual(Path(build["target"]).resolve(), (self.repo / "target").resolve())
+        # Its own, not the checkout's: two source trees must not share one.
+        self.assertEqual(Path(build["target"]).resolve(), (self.repo / "target" / "release-app").resolve())
 
     def test_a_tag_that_is_not_the_workspace_version_is_refused_before_building(self):
         self.tag("v0.4.0")
@@ -205,6 +242,28 @@ class EndToEnd(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("not on main", r.stdout)
         self.assertEqual(self.builds(), [])
+
+    def test_an_origin_that_is_not_on_github_needs_repo(self):
+        self.tag("v0.3.0")
+        r = subprocess.run(
+            [sys.executable, str(self.repo / "scripts" / "release-app.py"), "v0.3.0"],
+            cwd=str(self.repo), env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True,
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("--repo", r.stdout)
+        self.assertEqual(self.builds(), [])
+
+    def test_a_missing_gh_is_said_plainly(self):
+        self.tag("v0.3.0")
+        # Only git on PATH: on Linux runners gh sits beside it in /usr/bin.
+        only_git = self.tmp / "only-git"
+        only_git.mkdir()
+        (only_git / "git").symlink_to(shutil.which("git", path=self.env["PATH"]))
+        self.env["PATH"] = str(only_git)
+        r = self.run_script("v0.3.0")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("gh", r.stdout)
+        self.assertNotIn("Traceback", r.stdout)
 
     def test_a_release_not_published_yet_is_refused_before_building(self):
         self.tag("v0.3.0")
@@ -232,7 +291,7 @@ class EndToEnd(unittest.TestCase):
 
     def test_a_stale_zip_from_an_earlier_run_is_not_uploaded(self):
         self.tag("v0.3.0")
-        out = self.target / "release-app"
+        out = self.target / "bundle"
         out.mkdir(parents=True)
         (out / "sleipnir-0.3.0-macos-universal.zip").write_text("old")
         self.env["STUB_BUNDLE_FAIL"] = "1"
