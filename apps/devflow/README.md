@@ -3,8 +3,9 @@
 A dev-session orchestrator: role sessions of coding agents on an opencode server.
 
 > [!NOTE]
-> Devflow is in progress. Its plan lives outside this repo, some screens are still being
-> built, and what is described here can change.
+> Devflow is a working prototype, not a release. Every step of a flow is built and a live
+> driver runs one whole flow on a real server, but it is tested on macOS only, its plan lives
+> outside this repo, and what is described here can change.
 
 ## What it is
 
@@ -91,7 +92,9 @@ fixtures against a real server, makes live model calls and is `#[ignore]`d, so r
 unattended on a real server, from a new flow through the retro, on a throwaway crate, with a
 scripted user answering permissions and forms, and writes a timeline and `REPORT.md` to an `out/`
 folder it never deletes: `cargo test -p sleipnir-devflow --test e2e_live -- --ignored --nocapture`.
-`DEVFLOW_E2E_STOP_AFTER=<phase>` ends it early; its module doc lists every knob.
+`DEVFLOW_E2E_STOP_AFTER=<phase>` ends it early, `DEVFLOW_E2E_SKILLS=<folder>` points it at a
+skills folder other than the default; its module doc lists every knob. It never works around a
+product bug: it stops with the phase and the reason, as a finding in the report.
 
 `tests/goldens.rs` draws the start and every scene, dark and light, for the main window and the
 settings window, into `tests/golden/` (test `goldens_devflow`), and `tests/snap.rs` checks that
