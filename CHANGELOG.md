@@ -10,15 +10,6 @@ anything; [ROADMAP.md](ROADMAP.md) says what each version brings.
 
 ### Added
 
-- **`templates/app`**: a `cargo generate` template for an app in a repo of its own, built on a
-  release tag, and [`docs/use-sleipnir.md`](docs/use-sleipnir.md) on depending on a tag. CI
-  builds and tests an app made from it on every PR, and `scripts/check` keeps it on the repo's
-  Rune rev, patches and toolchain.
-- **`scripts/bundle-macos.py`**: an app as a macOS `.app`, signed ad hoc, and a zip of it
-  (`--universal` for Apple silicon and Intel). The bundle id is `[package.metadata.sleipnir]
-  bundle-id`; the template ships the script and asks for its prefix.
-- **The desktop app in each release**, as `sleipnir-X.Y.Z-macos-universal.zip`. It isn't
-  signed by an Apple Developer ID or notarized yet: macOS asks once before it opens.
 - **`sleipnir-cards`**: a new optional crate for cards an agent brings the person: the Void
   theme (deep blue-black with an ice-cyan accent and ember for what is hot) and the card
   document (typed blocks, actions, facts and a past card's outcome, checked by `Card::parse`), `FactStrip`, a card's states and reference in one
@@ -26,6 +17,31 @@ anything; [ROADMAP.md](ROADMAP.md) says what each version brings.
   one card at a time with a pager and unread marks.
 - **`sleipnir-ui`**: the card stack's motion tokens, `motion::{GLIDE, PAGE, DROP, ARRIVE}` with
   their shifts and scales.
+
+## [0.3.0] - 2026-12-15
+
+Usable outside this repo: an app template that builds on a release tag, `.app` bundles, and
+the desktop app attached to each release. There is no 0.2.0: the release plumbing its
+milestone planned shipped with 0.1.0.
+
+### Added
+
+- **`templates/app`**: a `cargo generate` template for an app in a repo of its own, built on a
+  release tag, and [`docs/use-sleipnir.md`](docs/use-sleipnir.md) on depending on a tag. CI
+  builds and tests an app made from it on every PR, and `scripts/check` keeps it on the repo's
+  Rune rev, patches and toolchain (#139).
+- **`scripts/bundle-macos.py`**: an app as a macOS `.app`, signed ad hoc, and a zip of it
+  (`--universal` for Apple silicon and Intel). The bundle id is `[package.metadata.sleipnir]
+  bundle-id`; the template ships the script and asks for its prefix (#140).
+- **The desktop app in each release**, as `sleipnir-X.Y.Z-macos-universal.zip`. It isn't
+  signed by an Apple Developer ID or notarized yet: macOS asks once before it opens. A
+  maintainer builds it from the tag and attaches it (`scripts/release-app.py`); the release
+  stays a draft until it has (#140, #141, #147).
+
+### Fixed
+
+- **Devflow** takes no optional git locks when it reads a worktree, so an agent's `git merge`
+  or `git commit` there no longer fails on `index.lock` (#145).
 
 ## [0.1.0] - 2026-12-14
 
@@ -58,5 +74,6 @@ Sleipnir (#115). Nothing is published to crates.io; depend on the tag from git.
   Dependabot (#116), a code of conduct (#121), a roadmap (#136), this changelog and a release
   workflow that publishes a GitHub release from a `v*` tag.
 
-[Unreleased]: https://github.com/webbegg/sleipnir/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/webbegg/sleipnir/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/webbegg/sleipnir/compare/v0.1.0...v0.3.0
 [0.1.0]: https://github.com/webbegg/sleipnir/releases/tag/v0.1.0

@@ -74,13 +74,24 @@ A change someone using Sleipnir would notice gets a line under `## [Unreleased]`
    one left behind), and rename
    `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD`, leaving a new empty `## [Unreleased]` above
    it and updating the links at the bottom.
-2. Once it is merged, tag main as it is now and push the tag:
-   `git fetch origin && git tag -a vX.Y.Z -m vX.Y.Z origin/main && git push origin vX.Y.Z`.
+2. Once it is merged, check the desktop app still builds for Apple silicon and Intel, on a Mac
+   with both Rust targets (`rustup target add aarch64-apple-darwin x86_64-apple-darwin`):
+   `scripts/release-app.py --dry-run` builds main as it is now, uploads nothing, and prints
+   the commit it built.
+3. Tag that commit and push the tag:
+   `git tag -a vX.Y.Z -m vX.Y.Z <commit> && git push origin vX.Y.Z`.
    A pushed `v*` tag is never moved or deleted; a mistake is fixed by the next patch version.
-3. `.github/workflows/release.yml` checks that the tag is on main and names the workspace
-   version, builds the desktop app (`scripts/bundle-macos.py apps/desktop --universal`), and
-   publishes a GitHub release with that section as its notes
-   (`scripts/release-notes.py vX.Y.Z` prints them locally) and the app's zip attached.
+4. `.github/workflows/release.yml` checks that the tag is on main and names the workspace
+   version, and makes a draft GitHub release with that section as its notes
+   (`scripts/release-notes.py vX.Y.Z` prints them locally). Only people with write access
+   see a draft.
+5. Once the draft is there, `scripts/release-app.py vX.Y.Z` (with `gh` logged in, with write
+   access to the repo) builds the desktop app from the tag in a temporary worktree,
+   attaches `sleipnir-X.Y.Z-macos-universal.zip` and publishes the release, so it is never
+   out without its app. It never replaces an app already there; if publishing fails, running
+   it again only publishes. Rune and the other dependencies come from the dry run's build,
+   so this is much quicker. Building on a Mac rather than in CI is deliberate: a hosted
+   macOS runner took most of an hour.
 
 ## License
 

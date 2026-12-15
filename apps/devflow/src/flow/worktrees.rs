@@ -577,7 +577,9 @@ impl Out {
 }
 
 /// A `git -C <dir> <args>` call. The environment keeps git to `dir` (no `GIT_DIR` and the
-/// like), never asks for a password, and never opens an editor.
+/// like), never asks for a password, never opens an editor, and takes no optional lock: a
+/// `git status` that refreshed the index would hold `index.lock` while the agent working in that
+/// worktree runs its own `git merge` or `git add`, which then fails.
 struct Git {
     dir: PathBuf,
     args: Vec<OsString>,
@@ -603,6 +605,7 @@ impl Git {
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_MERGE_AUTOEDIT", "no")
             .env("GIT_EDITOR", "true")
+            .env("GIT_OPTIONAL_LOCKS", "0")
             .stdin(Stdio::null());
         command
     }

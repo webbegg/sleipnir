@@ -5,7 +5,7 @@ members = ["apps/*", "crates/*"]
 [workspace.package]
 edition = "2024"
 license = "MIT"
-version = "0.1.0"
+version = "0.3.0"
 # Not on crates.io: it refuses git dependencies, and Rune is one. It also tells
 # cargo-deny these crates are private, so their path dependencies need no version.
 publish = false
