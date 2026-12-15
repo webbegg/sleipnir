@@ -19,6 +19,7 @@
 pub mod host;
 pub mod panes;
 pub mod tabs;
+pub mod theme;
 mod view;
 
 use rune::{El, Tx};
@@ -90,8 +91,8 @@ pub static DEF: AppDef = AppDef {
     tray_icon: None,
     tray_state: None,
     tray_text: None,
-    default_theme: None,
-    register_themes: None,
+    default_theme: Some(theme::ID),
+    register_themes: Some(theme::register),
     // ⌘K clears the terminal (T6), so the palette keeps only ⌘⇧P and the leader's P.
     shortcut_defaults: &[("palette.open", "mod+shift+p, leader p")],
 };

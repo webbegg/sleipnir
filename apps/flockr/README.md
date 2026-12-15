@@ -19,8 +19,13 @@ Phase 1, dogfood v0, in progress. Flockr runs your login shell in tabs and split
 | ⌘⌃ + arrow | Move the nearest divider |
 
 A pane closes when its shell exits. New panes and tabs start in the focused shell's folder,
-which it reports with OSC 7 (a folder named for another machine, as over `ssh`, is ignored); for zsh Flockr adds that itself (below). The Zen Ink theme, the
-palette's keys and the Option as Alt switch's effect come next.
+which it reports with OSC 7 (a folder named for another machine, as over `ssh`, is ignored); for zsh Flockr adds that itself (below).
+
+It opens in its own theme, Flockr: Zen Ink in dark and GitHub Light Default in light, with
+the window's colours derived from the terminal's as ZenTerm derives them. Picking another theme
+in Settings › Appearance gives the terminal its built-in colours. The palette opens with ⌘⇧P
+(⌘K is left for clearing the terminal). The dogfood keys (copy, paste, select all, ⌘K) and the
+Option as Alt switch's effect come next.
 
 ### zsh
 
@@ -48,6 +53,8 @@ real data folder.
 | `src/panes.rs` | A tab's pane tree, pure: split, close, rectangles, the neighbour in a direction, resize |
 | `src/tabs.rs` | Tabs and their terminals, the key handlers, and the systems that open the host and take titles, folders and exits in |
 | `src/view.rs` | The terminal view: the tab strip (two tabs or more) over the current tab's pane tree |
+| `src/theme/` | The `flockr` theme: the Ghostty theme parser, the port of ZenTerm's chrome deriver, its tokens and the terminal's palette |
+| `themes/` | Zen Ink and GitHub Light Default, as Ghostty theme files (MIT, credited in `NOTICE`) |
 | `src/host/` | The local pane host (Unix): programs on PTYs with herdr-shaped addresses, a `Source` per terminal, exit events, and process-group teardown (HUP, KILL after 2 s; quit in at most 3 s). Closed unless the run is live, so tests and `--snap` start nothing. `zsh.rs` and `zshenv.zsh` are the zsh integration |
 | `locales/` | Its strings (English only) |
 
@@ -57,6 +64,7 @@ real data folder.
 dark and light (`goldens_flockr`), and `tests/snap.rs` checks that `--snap` writes nothing.
 `tests/host.rs` runs `/bin/sh` programs on real PTYs through the host (`scripts/check flockr_host`),
 and `tests/zsh.rs` a login zsh through the integration with a fake home (`scripts/check osc7`).
+`tests/theme.rs` covers the parser, the deriver and the theme (`scripts/check flockr_theme`).
 `tests/panes.rs` covers the pane tree and `tests/tabs.rs` the keys on canned panes
 (`scripts/check flockr_panes`).
 `tests/bench.rs` is the engine's throughput gate, ignored by default: 64 MiB of mixed ANSI output
