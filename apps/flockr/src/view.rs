@@ -7,6 +7,7 @@ use rune::{Cx, El, Tx, col, row};
 use sleipnir_shell::App;
 use sleipnir_terminal::{Pane, TerminalView};
 use sleipnir_ui::foundations::{SPACE, Theme};
+use sleipnir_ui::navigation::tab_strip::tab_height;
 use sleipnir_ui::navigation::{TabItem, tab_strip};
 use sleipnir_ui::palette::Pal;
 
@@ -47,6 +48,9 @@ pub fn terminal(s: &App, p: &Pal, cx: &mut Cx<App>, _: &mut Vec<El>) -> El {
             })
             .build(t.k)
     });
+    // The kit's strip grows along its parent's axis: in a row one tab high it takes the width,
+    // where straight in this column it would take half the height.
+    let strip = strip.map(|s| row().key("flockr-tabs-bar").w_full().h(tab_height(t)).child(s));
     col().key("flockr-terminal").w_full().h_full().gap(SPACE.sm).children(strip).child(body)
 }
 

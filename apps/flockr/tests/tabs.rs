@@ -152,6 +152,23 @@ fn flockr_panes_tabs_the_strip_shows_each_tabs_title() {
     assert!(!shown(&rt, "flockr-tabs"), "one tab: no strip");
 }
 
+/// The strip is one row of tabs at the top, and the panes take the rest of the view: the kit's
+/// strip grows along its parent's axis, so in a column it took half the window.
+#[test]
+fn flockr_panes_tabs_the_strip_is_one_row_and_the_panes_fill_the_rest() {
+    let mut rt = flockr();
+    press(&mut rt, Key::Command('t'), primary());
+    for _ in 0..5 {
+        rt.frame(1.0);
+    }
+    let rect = |key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key}")).rect;
+    let (view, strip, panes) = (rect("flockr-terminal"), rect("flockr-tabs"), rect("flockr-panes"));
+    let row = 28.0; // `tab_height`: a control's height, at either density.
+    assert!(strip[3] <= row + 1.0, "the strip is one row of tabs: {strip:?}");
+    assert!((strip[1] - view[1]).abs() < 1.0, "the strip sits at the top: {strip:?} in {view:?}");
+    assert!(panes[3] > view[3] - row - 24.0, "the panes fill the rest: {panes:?} in {view:?}");
+}
+
 /// A folder the shell reported (OSC 7) is where a pane split from it, or a new tab, starts.
 #[test]
 fn flockr_panes_tabs_osc7_split_starts_in_the_reported_folder() {
