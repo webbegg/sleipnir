@@ -82,9 +82,13 @@ class Pure(unittest.TestCase):
             self.assertIsNone(release_app.github_repo(url), url)
 
     def test_an_attached_app_is_found_by_name(self):
-        view = json.dumps({"assets": [{"name": "notes.txt"}, {"name": "sleipnir-0.3.0-macos-universal.zip"}]})
-        self.assertTrue(release_app.has_asset(view, "sleipnir-0.3.0-macos-universal.zip"))
-        self.assertFalse(release_app.has_asset(json.dumps({"assets": []}), "sleipnir-0.3.0-macos-universal.zip"))
+        name = "sleipnir-0.3.0-macos-universal.zip"
+        view = json.dumps({"assets": [{"name": "notes.txt", "state": "uploaded"}, {"name": name, "state": "uploaded"}]})
+        self.assertEqual(release_app.asset_state(view, name), "uploaded")
+        self.assertIsNone(release_app.asset_state(json.dumps({"assets": []}), name))
+        # An upload cut short leaves an asset that isn't "uploaded".
+        self.assertEqual(release_app.asset_state(json.dumps({"assets": [{"name": name, "state": "starter"}]}), name), "starter")
+        self.assertEqual(release_app.asset_state(json.dumps({"assets": [{"name": name}]}), name), "")
 
 
 class EndToEnd(unittest.TestCase):
@@ -195,7 +199,7 @@ class EndToEnd(unittest.TestCase):
     def test_a_tag_is_built_from_itself_and_attached_to_its_release(self):
         self.tag("v0.3.0")
         self.commit("0.3.0", "after the tag")
-        r = self.run_script("v0.3.0", release={"assets": []})
+        r = self.run_script("v0.3.0", release={"assets": [], "isDraft": False})
         self.assertEqual(r.returncode, 0, r.stdout)
         [build] = self.builds()
         self.assertEqual(build["mark"], "tagged")
@@ -239,7 +243,7 @@ class EndToEnd(unittest.TestCase):
 
     def test_a_tag_that_is_not_the_workspace_version_is_refused_before_building(self):
         self.tag("v0.4.0")
-        r = self.run_script("v0.4.0", release={"assets": []})
+        r = self.run_script("v0.4.0", release={"assets": [], "isDraft": False})
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("0.3.0", r.stdout)
         self.assertEqual(self.builds(), [])
@@ -248,7 +252,7 @@ class EndToEnd(unittest.TestCase):
         self.git(self.repo, "checkout", "--quiet", "-b", "side")
         self.commit("0.3.0", "side", push=False)
         self.tag("v0.3.0")
-        r = self.run_script("v0.3.0", release={"assets": []})
+        r = self.run_script("v0.3.0", release={"assets": [], "isDraft": False})
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("not on main", r.stdout)
         self.assertEqual(self.builds(), [])
@@ -284,7 +288,7 @@ class EndToEnd(unittest.TestCase):
 
     def test_an_app_already_attached_is_never_replaced(self):
         self.tag("v0.3.0")
-        r = self.run_script("v0.3.0", release={"assets": [{"name": "sleipnir-0.3.0-macos-universal.zip"}], "isDraft": False})
+        r = self.run_script("v0.3.0", release={"assets": [{"name": "sleipnir-0.3.0-macos-universal.zip", "state": "uploaded"}], "isDraft": False})
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("already", r.stdout)
         self.assertEqual(self.builds(), [])
@@ -307,10 +311,25 @@ class EndToEnd(unittest.TestCase):
     def test_a_draft_that_already_has_the_app_is_published_without_building_again(self):
         # The upload went through, publishing did not: running again finishes it.
         self.tag("v0.3.0")
-        r = self.run_script("v0.3.0", release={"assets": [{"name": "sleipnir-0.3.0-macos-universal.zip"}], "isDraft": True})
+        r = self.run_script("v0.3.0", release={"assets": [{"name": "sleipnir-0.3.0-macos-universal.zip", "state": "uploaded"}], "isDraft": True})
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertEqual(self.builds(), [])
         self.assertEqual(self.releases(), [["release", "edit"]])
+
+    def test_a_draft_with_a_partly_uploaded_app_is_never_published(self):
+        self.tag("v0.3.0")
+        r = self.run_script("v0.3.0", release={"assets": [{"name": "sleipnir-0.3.0-macos-universal.zip", "state": "starter"}], "isDraft": True})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("delete-asset", r.stdout)
+        self.assertEqual(self.builds(), [])
+        self.assertEqual(self.releases(), [])
+
+    def test_a_release_gh_does_not_say_is_a_draft_or_not_is_refused_before_building(self):
+        self.tag("v0.3.0")
+        r = self.run_script("v0.3.0", release={"assets": []})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("isDraft", r.stdout)
+        self.assertEqual(self.builds(), [])
 
     def test_a_failed_upload_leaves_the_draft_unpublished(self):
         self.tag("v0.3.0")
@@ -331,7 +350,7 @@ class EndToEnd(unittest.TestCase):
     def test_a_failed_build_uploads_nothing_and_cleans_up(self):
         self.tag("v0.3.0")
         self.env["STUB_BUNDLE_FAIL"] = "1"
-        r = self.run_script("v0.3.0", release={"assets": []})
+        r = self.run_script("v0.3.0", release={"assets": [], "isDraft": True})
         self.assertNotEqual(r.returncode, 0)
         self.assertEqual(len(self.builds()), 1)
         self.assertEqual(self.uploads(), [])
@@ -343,7 +362,7 @@ class EndToEnd(unittest.TestCase):
         out.mkdir(parents=True)
         (out / "sleipnir-0.3.0-macos-universal.zip").write_text("old")
         self.env["STUB_BUNDLE_FAIL"] = "1"
-        self.run_script("v0.3.0", release={"assets": []})
+        self.run_script("v0.3.0", release={"assets": [], "isDraft": True})
         self.assertFalse((out / "sleipnir-0.3.0-macos-universal.zip").exists())
         self.assertEqual(self.uploads(), [])
 

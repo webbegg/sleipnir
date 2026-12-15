@@ -10,13 +10,14 @@ to check the universal build.
 
 With a tag: fetches it and main from origin; checks the tag is on main and is
 the workspace version, and that its GitHub release (a draft made by
-.github/workflows/release.yml) exists without the app yet. Then builds the tag,
+.github/workflows/release.yml) exists. Then builds the tag,
 attaches `<id>-X.Y.Z-macos-universal.zip` (`id` from apps/desktop's
 sleipnir.json) with `gh release upload`, to origin's GitHub repo or --repo's,
 and publishes the draft, so a release is never out without its app. An app
 already attached is never replaced: a draft that has it (the upload went
 through, publishing did not) is only published, and a published release that
-has it is refused. A release already published without the app gets it and
+has it is refused. One an upload left unfinished is refused, never published,
+until it is deleted. A release already published without the app gets it and
 stays published.
 
 Either way the build runs in a temporary worktree at that commit, with its
@@ -57,14 +58,21 @@ def zip_name(app_id, version):
     return "%s-%s-macos-universal.zip" % (app_id, version)
 
 
-def has_asset(view, name):
-    """Whether `gh release view --json assets` output lists `name`."""
-    return any(a.get("name") == name for a in json.loads(view).get("assets") or [])
+def asset_state(view, name):
+    """The state of the asset `name` in `gh release view --json assets` output:
+    None when there is none, "uploaded" when it is whole, else what an upload
+    cut short left ("" when gh gave none)."""
+    for a in json.loads(view).get("assets") or []:
+        if a.get("name") == name:
+            return a.get("state") or ""
+    return None
 
 
 def is_draft(view):
-    """Whether `gh release view --json isDraft` output is a draft."""
-    return json.loads(view).get("isDraft") is True
+    """Whether `gh release view --json isDraft` output is a draft; None when it
+    doesn't say."""
+    draft = json.loads(view).get("isDraft")
+    return draft if isinstance(draft, bool) else None
 
 
 def github_repo(url):
@@ -207,7 +215,16 @@ def main(argv):
     if tag:
         view = release_assets(tag, repo)
         draft = is_draft(view)
-        if has_asset(view, name):
+        if draft is None:
+            fail("gh did not say whether %s is a draft (no isDraft); is gh up to date?" % tag)
+        state = asset_state(view, name)
+        if state is not None and state != "uploaded":
+            fail(
+                "%s has an unfinished %s (%s), from an upload cut short. Remove it "
+                "(`gh release delete-asset %s %s -R %s`), then run this again"
+                % (tag, name, state or "no state", tag, name, repo)
+            )
+        if state == "uploaded":
             if not draft:
                 fail("%s already has %s; a release's app is never replaced" % (tag, name))
             print("release-app: %s already has %s; publishing it" % (tag, name), flush=True)
