@@ -110,7 +110,10 @@ platforms aren't tested yet ([ROADMAP.md](../ROADMAP.md), 0.5.0).
 `rustfmt.toml`, a bundler other than `scripts/bundle-macos.py`, or a tag other than `v` and
 the workspace version. The release PR that bumps
 the version therefore bumps the template's tag too, and any doc line naming a tag, the
-`cargo generate --tag` lines included. `scripts/try-template.py` renders the
+`cargo generate --tag` lines included. The template's manifest is `Cargo.toml.liquid`, which
+cargo-generate writes as `Cargo.toml`: Cargo reads every `Cargo.toml` in a git dependency, and
+one named `{{project-name}}` would print an error in every app's build, so the check refuses
+a placeholder in any `Cargo.toml`. `scripts/try-template.py` renders the
 template and builds, tests and bundles it against the checkout; CI's `template` job runs it on
 every PR. The desktop app's universal zip is built on a Mac and attached to each release by
 `scripts/release-app.py` (CONTRIBUTING.md), not in CI.

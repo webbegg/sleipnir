@@ -8,6 +8,13 @@ anything; [ROADMAP.md](ROADMAP.md) says what each version brings.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Building on a release tag** no longer prints ``error: invalid character `{` in package name``
+  for every cargo command: Cargo reads every manifest in a git dependency, and the template's
+  was named `{{project-name}}`. It is `templates/app/Cargo.toml.liquid` now; an app made from
+  the template is unchanged (#152).
+
 ## [0.3.0] - 2026-12-15
 
 Usable outside this repo: an app template that builds on a release tag, `.app` bundles, and
