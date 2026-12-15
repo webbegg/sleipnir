@@ -248,6 +248,10 @@ fn studio_stack_shows_at_most_two_peeks_behind_the_card() {
     assert!(near.scale < 1.0 && far.scale < near.scale, "each peek is a step smaller");
     assert!(near.rect[1] + near.rect[3] > card.rect[1] + card.rect[3], "and shows below the card");
     assert!(far.rect[1] + far.rect[3] > near.rect[1] + near.rect[3]);
+    // The far peek paints first, so the near one sits over it and both edges show.
+    let order = |k: &str| rt.elements().iter().position(|e| e.key.as_deref() == Some(k)).unwrap_or(usize::MAX);
+    assert!(order("stack-peek-2") < order("stack-peek-1"), "the far peek is behind the near one");
+    assert!(order("stack-peek-1") < order("card-a"), "and the card in front of both");
 }
 
 #[test]
