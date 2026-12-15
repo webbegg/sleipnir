@@ -1,0 +1,22 @@
+{
+  "id": "response-decision",
+  "title": "How should the login test wait for the cookie?",
+  "author": "first_mate",
+  "you_asked": "Make the login test stop failing on CI.",
+  "blocks": [
+    { "id": "lead", "type": "answer", "text": "Wait for the cookie instead of sleeping; I can also add a retry while we watch it." },
+    { "id": "approach", "type": "question", "label": "Which way should it wait?", "kind": "single",
+      "options": [{ "id": "wait", "label": "Wait for the cookie" }, { "id": "stub", "label": "Stub the clock" }, { "id": "sleep", "label": "Sleep longer" }],
+      "recommended": ["wait"] },
+    { "id": "extras", "type": "question", "label": "Anything to add?", "kind": "multi",
+      "options": [{ "id": "retry", "label": "A retry" }, { "id": "log", "label": "Log the timing" }] }
+  ],
+  "actions": [{ "id": "go", "label": "Fix it", "primary": true }, { "id": "later", "label": "Not now" }],
+  "facts": {
+    "states": [
+      { "kind": "checks", "state": "running", "words": "Checks running", "detail": "9 of 13 done, 1m 20s so far" },
+      { "kind": "review", "state": "waiting", "words": "Waiting on you" }
+    ],
+    "reference": { "project": "orcflow", "pr_label": "#142", "added": 24, "removed": 6, "care": "careful" }
+  }
+}

@@ -70,6 +70,9 @@
 //!   ([`windows::on_reopen`]). Launched with `--hidden` (as at login), it opens no window and
 //!   waits in its tray ([`launch::Launch::hidden`]). If the tray can't start, the app runs as a
 //!   plain window app.
+//! - `defaultTheme` (optional): the theme id the app opens in until the person picks one
+//!   ([`AppDef::default_theme`]); a feature may register it. Picking it back stores no choice.
+//!   An id no theme has falls back to the shell's default (OpenCode).
 //! - Links: `<id>://open/<label>` opens a window and `<id>://command/<command>` runs one of
 //!   the tray menu's commands, nothing else (`<id>-dev://` in a debug build; [`links`]). Any
 //!   web page can open a link, so a tray `command` item should be one that is safe to run so.

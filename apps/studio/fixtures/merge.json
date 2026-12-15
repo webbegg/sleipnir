@@ -1,0 +1,29 @@
+{
+  "id": "merge",
+  "title": "The login loop is fixed and ready to merge",
+  "author": "first_mate",
+  "blocks": [
+    { "id": "why", "type": "paragraph", "markdown": "**Why.** Signing in with SSO sent people back to the login page: the session cookie was set after the redirect, so the next page saw no session." },
+    { "id": "changed", "type": "paragraph", "markdown": "**What changed.** The callback now sets the cookie before it redirects, and the login test waits for it instead of sleeping." },
+    {
+      "id": "shots",
+      "type": "figure",
+      "caption": "The login page, before and after",
+      "figure": {
+        "kind": "pictures",
+        "items": [
+          { "image": "login-before", "width": 240, "height": 150, "side": "before" },
+          { "image": "login-after", "width": 240, "height": 150, "side": "after" }
+        ]
+      }
+    }
+  ],
+  "actions": [{ "id": "merge", "label": "Merge", "primary": true }, { "id": "hold", "label": "Hold" }],
+  "facts": {
+    "states": [
+      { "kind": "checks", "state": "failing", "words": "1 check failing", "detail": "12 passed, 1 failed (lint) in 3m 10s" },
+      { "kind": "review", "state": "passed", "words": "Reviewed" }
+    ],
+    "reference": { "project": "orcflow", "pr_label": "#142", "added": 316, "removed": 13 }
+  }
+}

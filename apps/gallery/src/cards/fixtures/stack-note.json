@@ -1,0 +1,10 @@
+{
+  "id": "stack-note",
+  "title": "The login test is flaky because of the session cookie",
+  "author": "crewmate",
+  "blocks": [
+    { "id": "lead", "type": "answer", "text": "The test reads the session cookie before the redirect has set it, so slow runners lose the race." },
+    { "id": "why", "type": "paragraph", "markdown": "It only fails on CI: 12 runs in 100, against 1 locally." }
+  ],
+  "actions": []
+}

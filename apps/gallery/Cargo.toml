@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 sleipnir-blocks = { path = "../../crates/sleipnir-blocks" }
+sleipnir-cards = { path = "../../crates/sleipnir-cards" }
 sleipnir-chat = { path = "../../crates/sleipnir-chat" }
 sleipnir-editor = { path = "../../crates/sleipnir-editor" }
 sleipnir-kernel = { path = "../../crates/sleipnir-kernel" }

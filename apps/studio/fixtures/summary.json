@@ -1,0 +1,9 @@
+{
+  "id": "summary",
+  "title": "Nightly run finished",
+  "author": "crewmate",
+  "blocks": [
+    { "id": "lead", "type": "answer", "text": "All 13 checks passed on the nightly run." }
+  ],
+  "actions": []
+}

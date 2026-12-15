@@ -10,6 +10,8 @@ anything; [ROADMAP.md](ROADMAP.md) says what each version brings.
 
 ### Added
 
+- **`sleipnir.json`**: an optional `"defaultTheme"`, the theme an app opens in until the person
+  picks one (`AppDef::default_theme`). Existing configs and apps need no change.
 - **`sleipnir-cards`**: a new optional crate for cards an agent brings the person: the Void
   theme (deep blue-black with an ice-cyan accent and ember for what is hot) and the card
   document (typed blocks, actions, facts and a past card's outcome, checked by `Card::parse`), `FactStrip`, a card's states and reference in one

@@ -1,0 +1,29 @@
+[package]
+name = "studio"
+description = "Studio: the stage of an agent studio on the Sleipnir shell, drawn from fixture cards (phase 1: the look)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "studio"
+path = "src/main.rs"
+
+[dependencies]
+sleipnir-cards = { path = "../../crates/sleipnir-cards" }
+sleipnir-chat = { path = "../../crates/sleipnir-chat" }
+sleipnir-kernel = { path = "../../crates/sleipnir-kernel" }
+sleipnir-shell = { path = "../../crates/sleipnir-shell" }
+sleipnir-ui = { path = "../../crates/sleipnir-ui" }
+rune.workspace = true
+rune-i18n.workspace = true
+
+[build-dependencies]
+rune-i18n = { workspace = true, features = ["codegen"] }
+
+[dev-dependencies]
+sleipnir-shell = { path = "../../crates/sleipnir-shell", features = ["testing"] }
+
+[lints]
+workspace = true
