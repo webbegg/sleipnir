@@ -224,6 +224,14 @@ pub const SCENES: &[Scene] = &[
     ("chat-prompt", |s| views::open(s, "chat-prompt")),
     ("card-facts", |s| views::open(s, "card-facts")),
     ("card-response", |s| views::open(s, "card-response")),
+    ("card-response-note", |s| {
+        views::open(s, "card-response");
+        cards::response::show(s, cards::response::Kind::Note);
+    }),
+    ("card-response-past", |s| {
+        views::open(s, "card-response");
+        cards::response::show(s, cards::response::Kind::Past);
+    }),
     ("card-stack", |s| views::open(s, "card-stack")),
     ("editor-code-view", |s| views::open(s, "editor-code-view")),
     ("editor-find", |s| views::open(s, "editor-find")),

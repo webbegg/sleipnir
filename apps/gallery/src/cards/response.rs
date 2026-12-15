@@ -1,7 +1,8 @@
 //! Response card.
 //!
 //! A card document drawn: a chip and title, the words the person asked, the blocks, the
-//! questions, the facts and the actions. Three cards, each a fixture document: a decision, which
+//! questions, the facts and the actions. Three cards, one at a time by a switch (a scene each),
+//! each a fixture document: a decision, which
 //! is live (pick an option and the count under it changes, nothing is sent until an action is
 //! pressed, and the line under it says what was sent), a note with a picture and a close control,
 //! and a past card, read-only with its answers and the action pressed marked.
@@ -10,12 +11,13 @@
 //! reads and its options change; a press of an action or of a close control only says so in the
 //! status line, as an app that sends nothing would.
 
-use rune::{Cx, El, Pixels, col};
+use rune::{Cx, El, Pixels, Tx, col};
 use sleipnir_cards::card::{Picks, ResponseCard};
 use sleipnir_cards::doc::Card;
 use sleipnir_cards::images::Images;
 use sleipnir_kernel::Slot;
 use sleipnir_shell::App;
+use sleipnir_ui::forms::SegmentedControl;
 use sleipnir_ui::foundations::{SPACE, TextRole, Theme};
 use sleipnir_ui::palette::Pal;
 
@@ -27,6 +29,29 @@ const NOTHING: &str = "Nothing sent yet: pick an option, then press an action.";
 /// The picture's pixel size; the note shows it at the size its card gives.
 const SHOT: (u32, u32) = (96, 60);
 
+/// Which card the page shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Kind {
+    #[default]
+    Decision,
+    Note,
+    Past,
+}
+
+impl Kind {
+    const ALL: [Kind; 3] = [Kind::Decision, Kind::Note, Kind::Past];
+    const LABELS: [&'static str; 3] = ["Decision", "Note", "Past"];
+
+    fn index(self) -> usize {
+        Self::ALL.iter().position(|k| *k == self).unwrap_or(0)
+    }
+}
+
+/// Shows card `kind` (a scene's start, and the switch's pick).
+pub fn show(s: &mut App, kind: Kind) {
+    state(s).shown = kind;
+}
+
 /// The page's state.
 pub struct ResponseState {
     cards: Vec<Card>,
@@ -35,6 +60,8 @@ pub struct ResponseState {
     images: Images,
     /// What the last press said.
     status: String,
+    /// The card on the page.
+    shown: Kind,
 }
 
 impl Default for ResponseState {
@@ -46,7 +73,7 @@ impl Default for ResponseState {
         ]);
         let mut images = Images::new();
         images.insert("response-shot", shot());
-        Self { cards, picks: Picks::new(), images, status: NOTHING.to_owned() }
+        Self { cards, picks: Picks::new(), images, status: NOTHING.to_owned(), shown: Kind::default() }
     }
 }
 
@@ -100,26 +127,36 @@ fn card(t: Theme, st: &ResponseState, id: &str, key: &str) -> Option<El> {
     )
 }
 
-/// The decision, and the line under it that says what was pressed.
-fn decision(t: Theme, st: &ResponseState) -> El {
+/// The switch, the card it picks, and the line under it that says what was pressed.
+fn shown(t: Theme, st: &ResponseState) -> El {
+    let switch = SegmentedControl::new(&Kind::LABELS, Some(st.shown.index()))
+        .label("Card")
+        .on_pick(|s: &mut App, i: usize, _: &mut Tx| show(s, Kind::ALL.get(i).copied().unwrap_or_default()))
+        .build(t.k)
+        .key("response-kind");
+    let id = match st.shown {
+        Kind::Decision => "response-decision",
+        Kind::Note => "response-note",
+        Kind::Past => "response-past",
+    };
     let status = t.typeset(TextRole::Description, st.status.clone()).key("response-status").color(t.muted());
-    col().key("response-live").gap(SPACE.sm).children(card(t, st, "response-decision", "response-decision")).child(status)
+    col().key("response-live").gap(SPACE.md).child(switch).children(card(t, st, id, id)).child(status)
 }
 
 pub fn page_view(s: &App, p: &Pal, cx: &mut Cx<App>, _layer: &mut Vec<El>) -> El {
     let t = Theme::of(p, cx);
     let st = s.kernel.slots.get(&RESPONSE);
-    let one = |id: &str, key: &str| col().key(format!("{key}-box")).children(card(t, st, id, key));
+    let what = match st.shown {
+        Kind::Decision => "Decision: picks send nothing until an action is pressed",
+        Kind::Note => "Note: a picture, and a close control",
+        Kind::Past => "Past: read-only, the answers given and the action pressed",
+    };
     page(
         t,
         "card-response",
         "Response card",
         "A card document the agent sends, drawn with the library's pieces.",
-        vec![
-            section(t, "section-decision", "Decision: picks send nothing until an action is pressed", decision(t, st)),
-            section(t, "section-note", "Note: a picture, and a close control", one("response-note", "response-note")),
-            section(t, "section-past", "Past: read-only, the answers given and the action pressed", one("response-past", "response-past")),
-        ],
+        vec![section(t, "section-card", what, shown(t, st))],
     )
 }
 
@@ -145,11 +182,18 @@ mod tests {
         rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).unwrap_or_else(|| panic!("no element keyed {key}"))
     }
 
+    fn switch(rt: &mut Runtime<App>, to: Kind) {
+        rt.update(|s, _| show(s, to));
+        for _ in 0..SETTLE {
+            rt.frame(1.0 / 60.0);
+        }
+    }
+
     #[test]
-    fn gallery_cards_response_shows_a_decision_a_note_and_a_past_card() {
-        let rt = opened();
+    fn gallery_cards_response_shows_a_decision_a_note_and_a_past_card_one_at_a_time() {
+        let mut rt = opened();
         assert_eq!(rt.state.kernel.slots.get(&RESPONSE).cards.len(), 3, "every fixture is a card the schema accepts");
-        for key in [
+        let decision = [
             "response-decision",
             "response-decision-title",
             "response-decision-q-approach-opt-wait",
@@ -157,16 +201,21 @@ mod tests {
             "response-decision-q-extras-opt-retry",
             "response-decision-facts",
             "response-decision-action-go",
-            "response-note",
-            "response-note-close",
-            "response-note-fig-shot",
-            "response-past",
-            "response-past-past",
-            "response-past-close",
-            "response-status",
-        ] {
-            assert!(shown(&rt, key), "{key} on the page");
+        ];
+        let note = ["response-note", "response-note-close", "response-note-fig-shot"];
+        let past = ["response-past", "response-past-past", "response-past-close"];
+        assert!(shown(&rt, "response-kind"), "the switch is on the page");
+        for (kind, on) in [(Kind::Decision, &decision[..]), (Kind::Note, &note[..]), (Kind::Past, &past[..])] {
+            switch(&mut rt, kind);
+            for key in [&decision[..], &note[..], &past[..]].concat() {
+                assert_eq!(shown(&rt, key), on.contains(&key), "{key} with {kind:?} shown");
+            }
+            assert!(shown(&rt, "response-status"));
+            // A whole card fits the page's golden: its foot is above the window's.
+            let card = of(&rt, on[0]);
+            assert!(card.rect[1] + card.rect[3] <= 760.0, "{kind:?} ends at {}", card.rect[1] + card.rect[3]);
         }
+        switch(&mut rt, Kind::Decision);
         assert!(!shown(&rt, "response-decision-close"), "a decision leaves only by an action");
         assert_eq!(of(&rt, "response-status").text.as_deref(), Some(NOTHING));
     }
@@ -188,14 +237,7 @@ mod tests {
         click(&mut rt, "response-decision-q-approach-opt-wait");
         click(&mut rt, "response-decision-action-go");
         assert_eq!(of(&rt, "response-status").text.as_deref(), Some("Pressed go: 1 answered."));
-        // The past card is below the fold: scroll the page to it.
-        for _ in 0..30 {
-            rt.wheel(760.0, 400.0, -120.0);
-            rt.frame(1.0 / 60.0);
-        }
-        for _ in 0..SETTLE {
-            rt.frame(1.0 / 60.0);
-        }
+        switch(&mut rt, Kind::Past);
         click(&mut rt, "response-past-close");
         assert_eq!(of(&rt, "response-status").text.as_deref(), Some("Closed response-past."));
     }
