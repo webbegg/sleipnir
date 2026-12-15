@@ -128,16 +128,8 @@ pub fn plan(row: &Row, look: &TermLook) -> Plan {
 impl Plan {
     /// The `GridRow` for this plan in `look`, with `selected` columns `start..end` washed.
     pub fn build(&self, look: &TermLook, selected: Option<(u16, u16)>) -> GridRow {
-        let spans = self
-            .runs
-            .iter()
-            .map(|run| {
-                let mut span = Span::new(run.start, run.end).color(run.ink);
-                span.weight = run.bold.then_some(700.0);
-                span.italic = run.italic;
-                span
-            })
-            .collect();
+        let recolour = self.recolour(look, selected);
+        let spans = self.spans(recolour);
         let mut row = GridRow::new(self.text.clone(), spans, look.style).wraps(self.wrapped);
         for &(start, end, color) in &self.fills {
             row = row.fill(start, end, color);
@@ -151,7 +143,11 @@ impl Plan {
                 style.weight = 700.0;
             }
             style.italic = cell.italic;
-            row = row.cell(cell.col, cell.width, cell.text.clone(), style, cell.ink);
+            let ink = match recolour {
+                Some(r) if cell.col < r.end_col && cell.col + cell.width > r.start_col => r.ink,
+                _ => cell.ink,
+            };
+            row = row.cell(cell.col, cell.width, cell.text.clone(), style, ink);
         }
         let mut shape = Shape::new();
         for &(start, end, ink) in &self.underlines {
@@ -164,6 +160,52 @@ impl Plan {
         }
         row.shape(shape)
     }
+
+    /// What a palette's selection text recolours: the selected columns, and as bytes of
+    /// [`Plan::text`] (one character a column, so counted by characters).
+    fn recolour(&self, look: &TermLook, selected: Option<(u16, u16)>) -> Option<Recolour> {
+        selected.zip(look.selection_text).map(|((start_col, end_col), ink)| {
+            let byte = |col: u16| self.text.char_indices().nth(usize::from(col)).map_or(self.text.len(), |(b, _)| b);
+            Recolour { start: byte(start_col), end: byte(end_col), start_col, end_col, ink }
+        })
+    }
+
+    /// The shaped line's spans: each run in its ink, the part a selection covers in its text
+    /// colour when the palette has one.
+    pub(crate) fn spans(&self, recolour: Option<Recolour>) -> Vec<Span> {
+        let mut spans = Vec::with_capacity(self.runs.len());
+        for run in &self.runs {
+            let mut push = |start: usize, end: usize, ink: Color| {
+                if end > start {
+                    let mut span = Span::new(start, end).color(ink);
+                    span.weight = run.bold.then_some(700.0);
+                    span.italic = run.italic;
+                    spans.push(span);
+                }
+            };
+            match recolour {
+                Some(r) if r.start < run.end && r.end > run.start => {
+                    let (a, b) = (r.start.max(run.start), r.end.min(run.end));
+                    push(run.start, a, run.ink);
+                    push(a, b, r.ink);
+                    push(b, run.end, run.ink);
+                }
+                _ => push(run.start, run.end, run.ink),
+            }
+        }
+        spans
+    }
+}
+
+/// A selection's text colour over a row: bytes `start..end` of its text, columns
+/// `start_col..end_col`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Recolour {
+    start: usize,
+    end: usize,
+    start_col: u16,
+    end_col: u16,
+    ink: Color,
 }
 
 /// One row as it was last built: what it was built from, and the result.
@@ -282,6 +324,24 @@ mod tests {
         let t = Terminal::canned("x".repeat(25).as_bytes(), 20, 3);
         let rows = &t.snapshot().lines;
         assert!(plan(&rows[0], &look).wrapped && !plan(&rows[1], &look).wrapped);
+    }
+
+    /// A palette's selection text recolours exactly the selected columns, splitting a run, and
+    /// counts columns by characters (`é` is two bytes); without a palette nothing is recoloured.
+    #[test]
+    fn terminal_look_palette_selection_text_recolours_the_selected_columns() {
+        let p = crate::look::tests::palette();
+        let look = TermLook::with_palette(both()[0], Some(&p));
+        let plan = planned("étude fine", 0, &look);
+        let spans = plan.spans(plan.recolour(&look, Some((1, 4))));
+        let pieces: Vec<_> = spans.iter().map(|s| (&plan.text[s.start as usize..s.end as usize], s.color)).collect();
+        assert_eq!(
+            pieces,
+            [("é", Some(p.foreground)), ("tud", Some(p.selection_foreground)), ("e", Some(p.foreground)), ("fine", Some(p.foreground))]
+        );
+        let plain = TermLook::new(both()[0]);
+        let plan = planned("étude", 0, &plain);
+        assert!(plan.recolour(&plain, Some((1, 4))).is_none(), "the built-in look keeps each cell's ink");
     }
 
     #[test]

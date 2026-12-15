@@ -29,6 +29,9 @@ anything; [ROADMAP.md](ROADMAP.md) says what each version brings.
 - **`sleipnir-terminal`**: `TermEvent::Cwd { host, path }`, the folder a shell reports with
   OSC 7, read across output chunks and ended by BEL or `ESC \`. `TermEvent` is now
   `#[non_exhaustive]`: a `match` on it needs a `_` arm.
+- **`sleipnir-terminal`**: `TerminalView::palette(Option<TermPalette>)`, an app's terminal
+  colours (the sixteen, ground, text, cursor and selection) in place of the built-in look, and
+  `Command::Clear`, which drops the scrollback, erases the screen and sends the program Ctrl-L.
 
 ## [0.1.0] - 2026-12-14
 
