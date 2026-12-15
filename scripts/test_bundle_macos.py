@@ -269,6 +269,14 @@ class EndToEnd(unittest.TestCase):
         self.assertIn("isn't an app bundle", r.stdout)
         self.assertEqual((theirs / "notes.txt").read_text(), "mine")
 
+    def test_an_empty_app_skeleton_is_replaced(self):
+        # What a CI cache's cleanup of a target dir leaves of an earlier run's app: folders only.
+        skeleton = self.target / "bundle" / "Demo App.app" / "Contents" / "MacOS"
+        skeleton.mkdir(parents=True)
+        r = self.bundle()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertTrue((self.target / "bundle" / "Demo App.app" / "Contents" / "Info.plist").is_file())
+
     def test_another_app_of_the_same_name_is_left_alone(self):
         theirs = self.target / "bundle" / "Demo App.app" / "Contents"
         theirs.mkdir(parents=True)

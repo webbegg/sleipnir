@@ -411,9 +411,14 @@ fn devflow_board_live_a_conflict_waits_with_resolve_which_starts_a_merger_in_int
     rig.until("the retry's prompt", |_| api.routes().iter().filter(|r| **r == route).count() == 2);
     assert_eq!(body(&api, &route)["text"], CONTINUE);
     assert_eq!(body(&api, &format!("POST /api/session/{}/model", merger.id))["model"]["id"], model_id(Role::Merger));
-    // The merger's own Idle: merged and clean → done.
+    // The merger's own Idle: merged and clean → done. The retry's cycle is over first: the test
+    // stands in for the merger, and nothing of devflow's should run in its worktree meanwhile.
+    rig.settle("the retry's cycle");
     let integration = repo.integration_dir();
-    let _ = Command::new("git").arg("-C").arg(&integration).args(["merge", "--no-edit", "devflow/export-csv/t03"]).output().unwrap();
+    let merge = Command::new("git").arg("-C").arg(&integration).args(["merge", "--no-edit", "devflow/export-csv/t03"]).output().unwrap();
+    // It conflicts (exit 1), but it must have begun: else the commit below has no message.
+    let begun = Command::new("git").arg("-C").arg(&integration).args(["rev-parse", "-q", "--verify", "MERGE_HEAD"]).output().unwrap();
+    assert!(begun.status.success(), "the merger's merge never began: {}", String::from_utf8_lossy(&merge.stderr));
     std::fs::write(integration.join("same.txt"), "one\nthree\n").unwrap();
     git(&integration, &["add", "same.txt"]);
     git(&integration, &["commit", "-q", "--no-edit"]);
