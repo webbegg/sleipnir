@@ -4066,7 +4066,7 @@ checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
 name = "sleipnir-blocks"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "rune",
  "rune-kit",
@@ -4077,7 +4077,7 @@ dependencies = [
 
 [[package]]
 name = "sleipnir-chat"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "rune",
  "rune-kit",
@@ -4087,7 +4087,7 @@ dependencies = [
 
 [[package]]
 name = "sleipnir-desktop"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "rune",
  "serde_json",
@@ -4098,7 +4098,7 @@ dependencies = [
 
 [[package]]
 name = "sleipnir-devflow"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "rune",
  "rune-i18n",
@@ -4119,7 +4119,7 @@ dependencies = [
 
 [[package]]
 name = "sleipnir-editor"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "rune",
  "rune-kit",
@@ -4130,7 +4130,7 @@ dependencies = [
 
 [[package]]
 name = "sleipnir-gallery"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "rune",
  "sleipnir-blocks",
@@ -4144,14 +4144,14 @@ dependencies = [
 
 [[package]]
 name = "sleipnir-i18n"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "rune-i18n",
 ]
 
 [[package]]
 name = "sleipnir-kernel"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "rune",
  "sleipnir-i18n",
@@ -4159,7 +4159,7 @@ dependencies = [
 
 [[package]]
 name = "sleipnir-menubar"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "rune",
  "rune-i18n",
@@ -4170,7 +4170,7 @@ dependencies = [
 
 [[package]]
 name = "sleipnir-plugin"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "blake3",
  "serde_json",
@@ -4178,14 +4178,14 @@ dependencies = [
 
 [[package]]
 name = "sleipnir-settings"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "sleipnir-shell"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "rune",
  "rune-kit",
@@ -4205,7 +4205,7 @@ dependencies = [
 
 [[package]]
 name = "sleipnir-starter"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "rune",
  "rune-i18n",
@@ -4216,7 +4216,7 @@ dependencies = [
 
 [[package]]
 name = "sleipnir-terminal"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "alacritty_terminal",
  "rune",
@@ -4226,7 +4226,7 @@ dependencies = [
 
 [[package]]
 name = "sleipnir-ui"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "rune",
  "rune-kit",
@@ -4238,7 +4238,7 @@ dependencies = [
 
 [[package]]
 name = "sleipnir-window-list"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "objc2-core-foundation",
  "objc2-core-graphics",
