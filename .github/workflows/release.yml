@@ -1,10 +1,11 @@
 name: release
 
-# Publishes a GitHub release when a `vX.Y.Z` tag is pushed, with that version's
-# CHANGELOG.md section as its notes (scripts/release-notes.py). The steps to cut
-# a release are in CONTRIBUTING.md. Nothing is built here: the desktop app's
-# universal zip is built on a maintainer's Mac and attached afterwards
-# (scripts/release-app.py), since a hosted macOS runner took most of an hour.
+# Makes a draft GitHub release when a `vX.Y.Z` tag is pushed, with that
+# version's CHANGELOG.md section as its notes (scripts/release-notes.py). The
+# steps to cut a release are in CONTRIBUTING.md. Nothing is built here: the
+# desktop app's universal zip is built on a maintainer's Mac and attached
+# (scripts/release-app.py), since a hosted macOS runner took most of an hour;
+# that script then publishes the draft, so no release is out without its app.
 
 on:
   push:
@@ -55,6 +56,6 @@ jobs:
             echo "::error::$GITHUB_REF_NAME now points at ${now:-nothing}, not the checked $GITHUB_SHA"
             exit 1
           fi
-          gh release create "$GITHUB_REF_NAME" --verify-tag \
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft \
             --title "Sleipnir $GITHUB_REF_NAME" \
             --notes-file "$RUNNER_TEMP/notes.md"

@@ -9,11 +9,15 @@ nothing; it prints the commit it built, the one to tag. Run it before tagging
 to check the universal build.
 
 With a tag: fetches it and main from origin; checks the tag is on main and is
-the workspace version, and that its GitHub release (published by
-.github/workflows/release.yml) exists without the app yet. Then builds the tag
-and attaches `<id>-X.Y.Z-macos-universal.zip` (`id` from apps/desktop's
-sleipnir.json) with `gh release upload`, to origin's GitHub repo or --repo's.
-An app already attached is never replaced.
+the workspace version, and that its GitHub release (a draft made by
+.github/workflows/release.yml) exists without the app yet. Then builds the tag,
+attaches `<id>-X.Y.Z-macos-universal.zip` (`id` from apps/desktop's
+sleipnir.json) with `gh release upload`, to origin's GitHub repo or --repo's,
+and publishes the draft, so a release is never out without its app. An app
+already attached is never replaced: a draft that has it (the upload went
+through, publishing did not) is only published, and a published release that
+has it is refused. A release already published without the app gets it and
+stays published.
 
 Either way the build runs in a temporary worktree at that commit, with its
 own `scripts/bundle-macos.py apps/desktop --universal --locked`, removed
@@ -56,6 +60,11 @@ def zip_name(app_id, version):
 def has_asset(view, name):
     """Whether `gh release view --json assets` output lists `name`."""
     return any(a.get("name") == name for a in json.loads(view).get("assets") or [])
+
+
+def is_draft(view):
+    """Whether `gh release view --json isDraft` output is a draft."""
+    return json.loads(view).get("isDraft") is True
 
 
 def github_repo(url):
@@ -121,10 +130,10 @@ def on_main(commit):
 
 
 def release_assets(tag, repo):
-    done = gh("release", "view", tag, "--json", "assets", "-R", repo, capture=True)
+    done = gh("release", "view", tag, "--json", "assets,isDraft", "-R", repo, capture=True)
     if done.returncode != 0:
         fail(
-            "no GitHub release %s in %s to attach to (%s): push the tag and let the release workflow publish it"
+            "no GitHub release %s in %s to attach to (%s): push the tag and let the release workflow make it"
             % (tag, repo, done.stderr.strip() or "gh failed")
         )
     return done.stdout
@@ -147,6 +156,17 @@ def build(commit, target, out):
         if tree.exists():
             subprocess.run(["git", "-C", str(ROOT), "worktree", "remove", "--force", str(tree)])
         shutil.rmtree(str(work), ignore_errors=True)
+
+
+def publish(tag, repo):
+    """Publishes the draft release `tag`."""
+    print("==> gh release edit %s --draft=false -R %s" % (tag, repo), flush=True)
+    if gh("release", "edit", tag, "--draft=false", "-R", repo).returncode != 0:
+        fail(
+            "publishing failed: %s is still a draft, with its app. Run `scripts/release-app.py %s` again "
+            "to publish it (nothing is built again), or `gh release edit %s --draft=false -R %s`" % (tag, tag, tag, repo)
+        )
+    print("release-app: published %s" % tag)
 
 
 def main(argv):
@@ -183,8 +203,16 @@ def main(argv):
     except (ValueError, KeyError, TypeError):
         fail("%s's %s/sleipnir.json has no id" % (commit[:12], APP))
     name = zip_name(app_id, version)
-    if tag and has_asset(release_assets(tag, repo), name):
-        fail("%s already has %s; a release's app is never replaced" % (tag, name))
+    draft = False
+    if tag:
+        view = release_assets(tag, repo)
+        draft = is_draft(view)
+        if has_asset(view, name):
+            if not draft:
+                fail("%s already has %s; a release's app is never replaced" % (tag, name))
+            print("release-app: %s already has %s; publishing it" % (tag, name), flush=True)
+            publish(tag, repo)
+            return 0
 
     target = target_dir()
     out = target / "bundle"
@@ -203,7 +231,9 @@ def main(argv):
                 "the upload failed. If `gh release view %s -R %s` lists a partial %s, remove it "
                 "(`gh release delete-asset %s %s -R %s`), then run this again" % (tag, repo, name, tag, name, repo)
             )
-        print("release-app: attached %s to %s" % (name, tag))
+        print("release-app: attached %s to %s" % (name, tag), flush=True)
+        if draft:
+            publish(tag, repo)
     else:
         print("release-app: %s, built from %s (dry run, nothing uploaded)" % (zip_path, commit))
     return 0

@@ -82,13 +82,16 @@ A change someone using Sleipnir would notice gets a line under `## [Unreleased]`
    `git tag -a vX.Y.Z -m vX.Y.Z <commit> && git push origin vX.Y.Z`.
    A pushed `v*` tag is never moved or deleted; a mistake is fixed by the next patch version.
 4. `.github/workflows/release.yml` checks that the tag is on main and names the workspace
-   version, and publishes a GitHub release with that section as its notes
-   (`scripts/release-notes.py vX.Y.Z` prints them locally).
-5. Once the release is out, `scripts/release-app.py vX.Y.Z` (with `gh` logged in, with write
-   access to the repo) builds the desktop app from the tag in a temporary worktree and
-   attaches `sleipnir-X.Y.Z-macos-universal.zip`; it never replaces one already there. Rune and
-   the other dependencies come from the dry run's build, so this is much quicker. Building on a Mac rather than in CI is
-   deliberate: a hosted macOS runner took most of an hour.
+   version, and makes a draft GitHub release with that section as its notes
+   (`scripts/release-notes.py vX.Y.Z` prints them locally). Only people with write access
+   see a draft.
+5. Once the draft is there, `scripts/release-app.py vX.Y.Z` (with `gh` logged in, with write
+   access to the repo) builds the desktop app from the tag in a temporary worktree,
+   attaches `sleipnir-X.Y.Z-macos-universal.zip` and publishes the release, so it is never
+   out without its app. It never replaces an app already there; if publishing fails, running
+   it again only publishes. Rune and the other dependencies come from the dry run's build,
+   so this is much quicker. Building on a Mac rather than in CI is deliberate: a hosted
+   macOS runner took most of an hour.
 
 ## License
 
