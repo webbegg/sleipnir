@@ -1,4 +1,7 @@
-use super::motion::{CONTROL, FLY, HOVER_INTENT, HOVER_REVEAL, INSTANT, OVERLAY, PANEL, SWAP_IN, SWAP_OUT, TOKENS};
+use super::motion::{
+    ARRIVE, ARRIVE_SCALE, ARRIVE_SHIFT, CONTROL, DROP, DROP_SHIFT, FLY, GLIDE, HOVER_INTENT, HOVER_REVEAL, INSTANT, OVERLAY, PAGE, PAGE_SHIFT, PANEL,
+    RISE_SHIFT, STACK_SCALE, SWAP_IN, SWAP_OUT, TOKENS,
+};
 use super::radius::{concentric, inner};
 use super::space::COMPACT;
 use super::text::SIZES;
@@ -44,7 +47,20 @@ fn foundations_motion_tokens_list_every_constant_at_its_duration() {
     assert_eq!((listed("INSTANT"), INSTANT), (0.0, Anim::INSTANT));
     assert_eq!(Anim::new(Curve::tween(listed("HOVER_REVEAL"), Easing::EASE)), HOVER_REVEAL);
     assert_eq!(listed("HOVER_INTENT"), HOVER_INTENT);
-    assert_eq!(TOKENS.len(), 9, "a new token is tested here too");
+    for (name, curve) in [("PAGE", PAGE), ("DROP", DROP), ("ARRIVE", ARRIVE)] {
+        assert_eq!(Curve::tween(listed(name), GLIDE), curve, "{name}");
+    }
+    assert_eq!(TOKENS.len(), 12, "a new token is tested here too");
+}
+
+/// The card stack's moves: the glide curve and how far and from what scale each one travels.
+#[test]
+fn foundations_motion_card_stack_tokens() {
+    use rune::{Curve, Easing};
+    assert_eq!(GLIDE, Easing::cubic(0.32, 0.72, 0.0, 1.0));
+    assert_eq!((PAGE, DROP, ARRIVE), (Curve::tween(0.3, GLIDE), Curve::tween(0.2, GLIDE), Curve::tween(0.42, GLIDE)));
+    assert_eq!((PAGE_SHIFT, DROP_SHIFT, RISE_SHIFT, ARRIVE_SHIFT), (32.0, 10.0, 8.0, 12.0));
+    assert_eq!((STACK_SCALE, ARRIVE_SCALE), (0.97, 0.98));
 }
 
 #[test]
