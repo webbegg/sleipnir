@@ -12,5 +12,8 @@ rune.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
+[dev-dependencies]
+sleipnir-ui = { path = "../sleipnir-ui", features = ["testing"] }
+
 [lints]
 workspace = true

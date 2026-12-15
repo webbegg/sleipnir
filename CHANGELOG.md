@@ -21,7 +21,8 @@ anything; [ROADMAP.md](ROADMAP.md) says what each version brings.
   signed by an Apple Developer ID or notarized yet: macOS asks once before it opens.
 - **`sleipnir-cards`**: a new optional crate for cards an agent brings the person: the Void
   theme (deep blue-black with an ice-cyan accent and ember for what is hot) and the card
-  document (typed blocks, actions, facts and a past card's outcome, checked by `Card::parse`).
+  document (typed blocks, actions, facts and a past card's outcome, checked by `Card::parse`), and `FactStrip`, a card's states and reference in one
+  line.
 - **`sleipnir-ui`**: the card stack's motion tokens, `motion::{GLIDE, PAGE, DROP, ARRIVE}` with
   their shifts and scales.
 
