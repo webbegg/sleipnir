@@ -15,6 +15,7 @@
 
 mod group;
 mod pty;
+pub mod zsh;
 
 use std::collections::HashMap;
 use std::io;
@@ -162,6 +163,13 @@ impl Host {
     /// The events since the last call.
     pub fn take_events(&self) -> Vec<HostEvent> {
         std::mem::take(&mut *self.shared.events.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// Queues `addr`'s exit as its worker does when the program ends, without a status: how a
+    /// host that spawns nothing (tests) reports one.
+    pub fn report_exit(&self, addr: TerminalAddress) {
+        self.shared.events.lock().unwrap_or_else(PoisonError::into_inner).push(HostEvent::Exited(addr));
+        (self.wake)();
     }
 
     /// Ends the terminal's group on its worker, without waiting, and forgets it: no status and

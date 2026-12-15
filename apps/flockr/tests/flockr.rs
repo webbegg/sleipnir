@@ -74,7 +74,8 @@ fn flockr_host_is_closed_in_a_headless_app() {
     assert_eq!(rt.state.kernel.slots.get(&STATE).host.gate(), sleipnir_flockr::host::Gate::Closed);
 }
 
-/// `mod+1` picks the first settings page in its settings window and does nothing in the main one.
+/// `mod+1` picks the first settings page in its settings window, and the first tab in the main
+/// one.
 #[test]
 fn flockr_settings_page_keys_leave_mod_1_to_the_main_window() {
     let mut rt = settings_window();
@@ -85,19 +86,21 @@ fn flockr_settings_page_keys_leave_mod_1_to_the_main_window() {
     assert_eq!(state(&rt.state).page, Page::General);
     assert_eq!(*rt.state.view, None, "no view opened");
     let mut rt = flockr();
+    press(&mut rt, Key::Command('t'), primary());
     press(&mut rt, Key::Command('1'), primary());
     assert_eq!(*rt.state.view, Some("terminal"));
-    assert_eq!(rt.state.kernel.slots.get(&STATE).tabs.len(), 1);
+    let st = rt.state.kernel.slots.get(&STATE);
+    assert_eq!((st.tabs.len(), st.current), (2, 0));
 }
 
-/// mod+t runs New Tab: a second tab, current, with a canned terminal.
+/// mod+t runs New Tab: a second tab, current, with a canned terminal (the host is closed).
 #[test]
 fn flockr_new_tab_opens_a_canned_pane() {
     let mut rt = flockr();
     press(&mut rt, Key::Command('t'), primary());
     let st = rt.state.kernel.slots.get(&STATE);
     assert_eq!((st.tabs.len(), st.current), (2, 1));
-    assert!(shown(&rt, "flockr-pane-0"), "{:?}", texts(&rt));
+    assert!(shown(&rt, "flockr-pane-1") && !shown(&rt, "flockr-pane-0"), "{:?}", texts(&rt));
 }
 
 /// The palette opens on mod+shift+p, and finds New Tab by its own strings.

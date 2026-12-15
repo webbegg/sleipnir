@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 sleipnir-kernel = { path = "../../crates/sleipnir-kernel" }
+sleipnir-settings = { path = "../../crates/sleipnir-settings" }
 sleipnir-shell = { path = "../../crates/sleipnir-shell" }
 sleipnir-terminal = { path = "../../crates/sleipnir-terminal" }
 sleipnir-ui = { path = "../../crates/sleipnir-ui" }

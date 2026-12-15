@@ -1,0 +1,198 @@
+//! Tabs and split panes on the app, headless, with canned terminals: the keys, the tab strip's
+//! titles, the window closing with the last pane, and a host exit closing its pane
+//! (`scripts/check flockr_panes`).
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use rune::{Key, Mods, Runtime, Shell};
+use sleipnir_flockr::panes::{Axis, Tree};
+use sleipnir_flockr::{DEF, STATE, State, Term};
+use sleipnir_shell::App;
+use sleipnir_shell::testing::*;
+
+fn flockr() -> Runtime<App> {
+    runtime_for(App::new(&DEF), true)
+}
+
+fn st(rt: &Runtime<App>) -> &State {
+    rt.state.kernel.slots.get(&STATE)
+}
+
+fn st_mut(rt: &mut Runtime<App>) -> &mut State {
+    rt.state.kernel.slots.get_mut(&STATE)
+}
+
+fn with(extra: Mods) -> Mods {
+    let p = primary();
+    Mods { shift: p.shift || extra.shift, alt: p.alt || extra.alt, ctrl: p.ctrl || extra.ctrl, ..p }
+}
+
+fn shift() -> Mods {
+    with(Mods { shift: true, ..Mods::default() })
+}
+
+fn alt() -> Mods {
+    with(Mods { alt: true, ..Mods::default() })
+}
+
+fn ctrl() -> Mods {
+    with(Mods { ctrl: true, ..Mods::default() })
+}
+
+/// The current tab's (panes in reading order, focused pane).
+fn panes(rt: &Runtime<App>) -> (Vec<u32>, u32) {
+    let tab = st(rt).tab().expect("a tab");
+    (tab.tree.leaves(), tab.focus)
+}
+
+fn x(rt: &Runtime<App>, key: &str) -> f32 {
+    rt.find(key).unwrap_or_else(|| panic!("{key} on screen")).0
+}
+
+fn y(rt: &Runtime<App>, key: &str) -> f32 {
+    rt.find(key).unwrap_or_else(|| panic!("{key} on screen")).1
+}
+
+#[test]
+fn flockr_panes_tabs_split_right_and_down_add_a_focused_pane_beside_and_below() {
+    let mut rt = flockr();
+    press(&mut rt, Key::Command('d'), primary());
+    assert_eq!(panes(&rt), (vec![0, 1], 1));
+    assert!(x(&rt, "flockr-pane-1") > x(&rt, "flockr-pane-0"), "1 is right of 0");
+    press(&mut rt, Key::Command('d'), shift());
+    assert_eq!(panes(&rt), (vec![0, 1, 2], 2));
+    assert!(y(&rt, "flockr-pane-2") > y(&rt, "flockr-pane-1"), "2 is below 1");
+    assert!((x(&rt, "flockr-pane-2") - x(&rt, "flockr-pane-1")).abs() < 1.0);
+    let tab = st(&rt).tab().unwrap();
+    assert!(tab.terms[&2].pane.focused() && !tab.terms[&0].pane.focused() && !tab.terms[&1].pane.focused());
+}
+
+/// With the host closed (tests, scenes, `--snap`) every pane is canned: none has a terminal on
+/// the host, and each shows the canned prompt.
+#[cfg(unix)]
+#[test]
+fn flockr_panes_tabs_with_the_host_closed_every_pane_is_canned() {
+    let mut rt = flockr();
+    press(&mut rt, Key::Command('d'), primary());
+    press(&mut rt, Key::Command('t'), primary());
+    let all: Vec<&Term> = st(&rt).tabs.iter().flat_map(|tab| tab.terms.values()).collect();
+    assert_eq!(all.len(), 3);
+    assert!(all.iter().all(|t| t.addr.is_none()));
+}
+
+#[test]
+fn flockr_panes_tabs_mod_w_closes_the_pane_then_its_tab_then_the_window() {
+    let mut rt = flockr();
+    press(&mut rt, Key::Command('d'), primary());
+    press(&mut rt, Key::Command('w'), primary());
+    assert_eq!(panes(&rt), (vec![0], 0), "the split collapsed, its sibling focused");
+    assert!(!shown(&rt, "flockr-pane-1"));
+    press(&mut rt, Key::Command('t'), primary());
+    assert_eq!((st(&rt).tabs.len(), st(&rt).current), (2, 1));
+    press(&mut rt, Key::Command('w'), primary());
+    assert_eq!((st(&rt).tabs.len(), st(&rt).current), (1, 0), "the tab's last pane closed the tab");
+    assert_eq!(rt.take_shell_request(), None, "the window stays");
+    press(&mut rt, Key::Command('w'), primary());
+    assert!(st(&rt).tabs.is_empty());
+    assert_eq!(rt.take_shell_request(), Some(Shell::Close), "the last tab closed the window");
+}
+
+#[test]
+fn flockr_panes_tabs_mod_digits_and_brackets_pick_the_tab() {
+    let mut rt = flockr();
+    press(&mut rt, Key::Command('t'), primary());
+    press(&mut rt, Key::Command('t'), primary());
+    let cur = |rt: &Runtime<App>| st(rt).current;
+    assert_eq!(cur(&rt), 2);
+    press(&mut rt, Key::Command('1'), primary());
+    assert_eq!(cur(&rt), 0);
+    press(&mut rt, Key::Command(']'), primary());
+    assert_eq!(cur(&rt), 1);
+    press(&mut rt, Key::Command('['), primary());
+    press(&mut rt, Key::Command('['), primary());
+    assert_eq!(cur(&rt), 2, "wraps around");
+    press(&mut rt, Key::Command('2'), primary());
+    assert_eq!(cur(&rt), 1);
+    press(&mut rt, Key::Command('7'), primary());
+    assert_eq!(cur(&rt), 1, "no seventh tab");
+    press(&mut rt, Key::Command('9'), primary());
+    assert_eq!(cur(&rt), 2, "the ninth key is the last tab");
+}
+
+#[test]
+fn flockr_panes_tabs_focus_moves_by_direction_and_resize_moves_the_divider() {
+    let mut rt = flockr();
+    press(&mut rt, Key::Command('d'), primary());
+    press(&mut rt, Key::Left, alt());
+    assert_eq!(panes(&rt).1, 0);
+    press(&mut rt, Key::Left, alt());
+    assert_eq!(panes(&rt).1, 0, "nothing further left");
+    press(&mut rt, Key::Right, alt());
+    assert_eq!(panes(&rt).1, 1);
+    let before = x(&rt, "flockr-pane-1");
+    press(&mut rt, Key::Left, ctrl());
+    let Tree::Split { ratio, axis: Axis::Row, .. } = st(&rt).tab().unwrap().tree else { panic!() };
+    assert!((ratio - 0.45).abs() < 1e-6, "{ratio}");
+    for _ in 0..5 {
+        rt.frame(1.0);
+    }
+    assert!(x(&rt, "flockr-pane-1") < before - 1.0, "the right pane grew left: {} vs {before}", x(&rt, "flockr-pane-1"));
+}
+
+/// A title the program sets (OSC 2) names its tab in the strip, shown once there are two.
+#[test]
+fn flockr_panes_tabs_the_strip_shows_each_tabs_title() {
+    let mut rt = flockr();
+    st_mut(&mut rt).tabs[0].terms.insert(0, Term::canned(b"\x1b]2;vim notes.md\x07"));
+    press(&mut rt, Key::Command('t'), primary());
+    rt.frame(1.0);
+    assert!(shown(&rt, "flockr-tabs"), "{:?}", texts(&rt));
+    assert!(has_text(&rt, "vim notes.md") && has_text(&rt, "Terminal"), "{:?}", texts(&rt));
+    press(&mut rt, Key::Command('w'), primary());
+    assert!(!shown(&rt, "flockr-tabs"), "one tab: no strip");
+}
+
+/// A folder the shell reported (OSC 7) is where a pane split from it, or a new tab, starts.
+#[test]
+fn flockr_panes_tabs_osc7_split_starts_in_the_reported_folder() {
+    let mut rt = flockr();
+    st_mut(&mut rt).tabs[0].terms.insert(0, Term::canned(b"\x1b]7;file://mac/tmp/my%20work\x07"));
+    rt.frame(1.0);
+    press(&mut rt, Key::Command('d'), primary());
+    let started = |rt: &Runtime<App>, tab: usize, id: u32| st(rt).tabs[tab].terms[&id].started_in.clone();
+    assert_eq!(started(&rt, 0, 1), Some("/tmp/my work".into()));
+    assert_eq!(started(&rt, 0, 0), None, "the launch pane starts at home");
+    press(&mut rt, Key::Command('t'), primary());
+    assert_eq!(started(&rt, 1, 2), None, "pane 1 reported no folder yet");
+    press(&mut rt, Key::Command('1'), primary());
+    press(&mut rt, Key::Left, alt());
+    press(&mut rt, Key::Command('t'), primary());
+    assert_eq!(started(&rt, 2, 3), Some("/tmp/my work".into()), "a new tab starts in the focused pane's folder");
+}
+
+/// The host saying a program exited (a fake host: it spawns nothing) closes its pane,
+/// collapses its split, and closes its tab when it was the tab's last pane.
+#[cfg(unix)]
+#[test]
+fn flockr_panes_tabs_exit_closes_the_pane_and_its_tab() {
+    use sleipnir_flockr::host::TerminalAddress;
+    let mut rt = flockr();
+    press(&mut rt, Key::Command('d'), primary());
+    press(&mut rt, Key::Command('t'), primary());
+    let fake = |n: u32| TerminalAddress::new(format!("local/fake{n}"));
+    let state = st_mut(&mut rt);
+    for (i, tab) in state.tabs.iter_mut().enumerate() {
+        for (id, term) in &mut tab.terms {
+            term.addr = Some(fake(10 * i as u32 + id));
+        }
+    }
+    state.host.report_exit(fake(0));
+    rt.frame(1.0);
+    assert_eq!(st(&rt).tabs[0].tree, Tree::Leaf(1), "pane 0 closed, its split collapsed");
+    assert_eq!(st(&rt).tabs.len(), 2);
+    let last = st(&rt).tabs[1].tree.first();
+    st(&rt).host.report_exit(fake(10 + last));
+    rt.frame(2.0);
+    assert_eq!(st(&rt).tabs.len(), 1, "the tab's last pane closed the tab");
+    assert_eq!(st(&rt).current, 0);
+}
