@@ -124,7 +124,9 @@ impl<'a, S: 'static> CardStack<'a, S> {
 fn stage(t: Theme, key: &str, stack: &Stack, shown: &str, width: f32, face: El) -> El {
     let c = &t.k.c;
     let mut stage = col().key(format!("{key}-stage")).w(width).mb(PEEK_STEP * PEEKS as f32);
-    for (i, _) in stack.peeks().enumerate() {
+    // The far peek first, so the near one paints over it and each shows its own edge.
+    let peeks = stack.peeks().count();
+    for i in (0..peeks).rev() {
         let step = (i + 1) as i32;
         let peek = el()
             .key(format!("{key}-peek-{}", i + 1))
