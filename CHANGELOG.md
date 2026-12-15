@@ -17,6 +17,9 @@ anything; [ROADMAP.md](ROADMAP.md) says what each version brings.
   one card at a time with a pager and unread marks.
 - **`sleipnir-ui`**: the card stack's motion tokens, `motion::{GLIDE, PAGE, DROP, ARRIVE}` with
   their shifts and scales.
+- **`sleipnir-chat`**: `prompt`, for a home stage instead of a chat: `PromptPill`, a field that
+  grows from a pill into a rounded box and reports its height, and `LastTurn`, the last prompt
+  and reply cut at whole words.
 
 ### Fixed
 
