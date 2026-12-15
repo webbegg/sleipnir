@@ -76,7 +76,7 @@ class CheckTemplate(unittest.TestCase):
         (self.root / "Cargo.toml").write_text(root_toml)
         (self.root / "rust-toolchain.toml").write_text(toolchain)
         (self.root / "rustfmt.toml").write_text(RUSTFMT)
-        (self.app / "Cargo.toml").write_text(app_toml)
+        (self.app / "Cargo.toml.liquid").write_text(app_toml)
         (self.app / "rust-toolchain.toml").write_text(app_toolchain)
         (self.app / "rustfmt.toml").write_text(app_rustfmt)
 
@@ -121,8 +121,31 @@ class CheckTemplate(unittest.TestCase):
     def test_an_entry_it_cannot_read_fails_rather_than_being_skipped(self):
         table = APP_TOML + f'\n[dependencies.sleipnir-kernel]\ngit = "{SLEIPNIR}"\ntag = "v0.1.0"\n'
         self.write(ROOT_TOML, table)
-        self.assert_fails_with("templates/app/Cargo.toml:")
+        self.assert_fails_with("templates/app/Cargo.toml.liquid:")
         self.assert_fails_with("can't read this entry")
+
+    def test_a_placeholder_in_a_cargo_toml_fails_since_cargo_reads_every_manifest_of_a_git_dependency(self):
+        # Cargo scans a git dependency's whole checkout for packages, and prints an
+        # error for each manifest it can't read, in every app built on the tag.
+        (self.app / "Cargo.toml").write_text(APP_TOML)
+        self.assert_fails_with("templates/app/Cargo.toml: a cargo-generate placeholder")
+
+    def test_a_placeholder_manifest_anywhere_in_the_repo_fails(self):
+        other = self.root / "examples" / "thing"
+        other.mkdir(parents=True)
+        (other / "Cargo.toml").write_text('[package]\nname = "{{crate_name}}"\n')
+        self.assert_fails_with("examples/thing/Cargo.toml: a cargo-generate placeholder")
+
+    def test_build_output_and_dot_folders_are_not_searched(self):
+        for folder in ("target/x", ".worktrees/y", ".git/z"):
+            (self.root / folder).mkdir(parents=True)
+            (self.root / folder / "Cargo.toml").write_text('[package]\nname = "{{project-name}}"\n')
+        out = self.run_check()
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+
+    def test_a_missing_template_manifest_fails_rather_than_crashing(self):
+        (self.app / "Cargo.toml.liquid").unlink()
+        self.assert_fails_with("templates/app/Cargo.toml.liquid: missing")
 
     def test_a_different_toolchain_fails(self):
         self.write(ROOT_TOML, APP_TOML, app_toolchain='[toolchain]\nchannel = "1.99.0"\n')

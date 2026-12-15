@@ -12,12 +12,21 @@ anything; [ROADMAP.md](ROADMAP.md) says what each version brings.
 
 - **`sleipnir-cards`**: a new optional crate for cards an agent brings the person: the Void
   theme (deep blue-black with an ice-cyan accent and ember for what is hot) and the card
-  document (typed blocks, actions, facts and a past card's outcome, checked by `Card::parse`).
+  document (typed blocks, actions, facts and a past card's outcome, checked by `Card::parse`), `FactStrip`, a card's states and reference in one
+  line, `ResponseCard`, a card drawn with its questions, picks and actions, and `CardStack`,
+  one card at a time with a pager and unread marks.
 - **`sleipnir-ui`**: the card stack's motion tokens, `motion::{GLIDE, PAGE, DROP, ARRIVE}` with
   their shifts and scales.
 - **`sleipnir-chat`**: `prompt`, for a home stage instead of a chat: `PromptPill`, a field that
   grows from a pill into a rounded box and reports its height, and `LastTurn`, the last prompt
   and reply cut at whole words.
+
+### Fixed
+
+- **Building on a release tag** no longer prints ``error: invalid character `{` in package name``
+  for every cargo command: Cargo reads every manifest in a git dependency, and the template's
+  was named `{{project-name}}`. It is `templates/app/Cargo.toml.liquid` now; an app made from
+  the template is unchanged (#152).
 
 ## [0.3.0] - 2026-12-15
 
