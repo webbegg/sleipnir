@@ -1,0 +1,15 @@
+{
+  "id": "revised",
+  "title": "The plan for the login fix, now with a rollback",
+  "author": "first_mate",
+  "you_asked": "Add a way back if it goes wrong.",
+  "revision": { "number": 2, "new": ["rollback", "risk"] },
+  "blocks": [
+    { "id": "lead", "type": "answer", "text": "Set the cookie before the redirect, and keep the old path behind a flag for a week." },
+    { "id": "steps", "type": "paragraph", "markdown": "Three steps: move the cookie, change the test, remove the sleep." },
+    { "id": "rollback", "type": "paragraph", "markdown": "**Rollback.** Turn off `login.early_cookie` and the old path is back at once." },
+    { "id": "risk", "type": "paragraph", "markdown": "Risk is low: the flag is read once per request." },
+    { "id": "after", "type": "paragraph", "markdown": "After a week without trouble the flag goes." }
+  ],
+  "actions": [{ "id": "approve", "label": "Approve", "primary": true }, { "id": "rework", "label": "Rework" }]
+}

@@ -1,0 +1,11 @@
+{
+  "id": "note",
+  "title": "The login test is flaky because of the session cookie",
+  "author": "crewmate",
+  "you_asked": "Why does the login test fail on CI?",
+  "blocks": [
+    { "id": "lead", "type": "answer", "text": "The test reads the session cookie before the redirect has set it, so slow runners lose the race." },
+    { "id": "why", "type": "paragraph", "markdown": "The cookie lands **after** the redirect on a loaded runner. Locally the redirect is fast enough, which is why it only fails on CI: 12 runs in 100, against 1 locally." }
+  ],
+  "actions": []
+}
