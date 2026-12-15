@@ -13,15 +13,15 @@ strings, headless tests) set up to build against a tag. With
 (`cargo install cargo-generate --locked`):
 
 ```sh
-cargo generate --git https://github.com/webbegg/sleipnir --branch main templates/app
+cargo generate --git https://github.com/webbegg/sleipnir --tag v0.3.0 templates/app
 cd my-app
 cargo run
 ```
 
 It asks for the project's name (its crate, binary and data folder `id`) and the app's name as
-people see it. The app it makes depends on the latest release's tag (`Cargo.toml`). The
-template first ships in a release with 0.3.0; from then on, `--tag vX.Y.Z` instead of
-`--branch main` takes the template as it was at that release.
+people see it. The app it makes depends on the release `--tag` names (`Cargo.toml`); for
+another release, change it. `--branch main` takes the template as it is on main, which can
+need Sleipnir changes no release has yet.
 
 The first build compiles Sleipnir and Rune from source: several minutes, and a few GB in
 `target/`. Later builds are quick.
@@ -33,8 +33,8 @@ An app needs four things from the release it builds on; the template has them al
 1. **Sleipnir's crates by tag**, all on the same one:
    ```toml
    [dependencies]
-   sleipnir-shell = { git = "https://github.com/webbegg/sleipnir", tag = "v0.1.0" }
-   sleipnir-ui = { git = "https://github.com/webbegg/sleipnir", tag = "v0.1.0" }
+   sleipnir-shell = { git = "https://github.com/webbegg/sleipnir", tag = "v0.3.0" }
+   sleipnir-ui = { git = "https://github.com/webbegg/sleipnir", tag = "v0.3.0" }
    ```
    Take the others (`sleipnir-kernel`, `sleipnir-chat`, `sleipnir-editor`, …) the same way, and
    `features = ["testing"]` on `sleipnir-shell` in `[dev-dependencies]` for headless tests.
@@ -109,9 +109,8 @@ platforms aren't tested yet ([ROADMAP.md](../ROADMAP.md), 0.5.0).
 `templates/app` drifts from the repo: another Rune rev, a different patch list, toolchain or
 `rustfmt.toml`, a bundler other than `scripts/bundle-macos.py`, or a tag other than `v` and
 the workspace version. The release PR that bumps
-the version therefore bumps the template's tag too, and any doc line naming a tag. Until a
-release includes the template (0.3.0), the docs generate it from `--branch main`; that release
-switches them to its `--tag`. `scripts/try-template.py` renders the
+the version therefore bumps the template's tag too, and any doc line naming a tag, the
+`cargo generate --tag` lines included. `scripts/try-template.py` renders the
 template and builds, tests and bundles it against the checkout; CI's `template` job runs it on
-every PR. The release workflow bundles the desktop app (`--universal`) and attaches the zip to
-the release; it runs only on a tag, not on PRs.
+every PR. The desktop app's universal zip is built on a Mac and attached to each release by
+`scripts/release-app.py` (CONTRIBUTING.md), not in CI.
