@@ -88,10 +88,13 @@ pub static DEF: AppDef = AppDef {
 
 /// Named starting states for `--snap out.png --scene NAME`. The start (one tab, one pane) is
 /// the launch itself.
-pub const SCENES: &[Scene] = &[("split", split_scene), ("settings", |s| {
-    settings::open(s);
-    settings::show_page(s, Page::App("flockr"));
-})];
+pub const SCENES: &[Scene] = &[
+    ("split", split_scene),
+    ("settings", |s| {
+        settings::open(s);
+        settings::show_page(s, Page::App("flockr"));
+    }),
+];
 
 /// One tab, two panes side by side, the right one focused.
 fn split_scene(s: &mut App) {

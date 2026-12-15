@@ -125,13 +125,7 @@ impl Default for Host {
 impl Host {
     /// A host behind `gate`; `wake` is called from a worker when an event is queued.
     pub fn new(gate: Gate, wake: Box<dyn Fn() + Send + Sync>) -> Host {
-        Host {
-            gate,
-            wake: Arc::from(wake),
-            terminals: Mutex::new(HashMap::new()),
-            closing: Mutex::new(Vec::new()),
-            shared: Arc::default(),
-        }
+        Host { gate, wake: Arc::from(wake), terminals: Mutex::new(HashMap::new()), closing: Mutex::new(Vec::new()), shared: Arc::default() }
     }
 
     pub fn gate(&self) -> Gate {
@@ -149,13 +143,7 @@ impl Host {
         let (tx, rx) = mpsc::channel();
         let source = pty::source(&spawned, tx.clone())?;
         let forgotten = Arc::new(AtomicBool::new(false));
-        let worker = Worker {
-            addr: addr.clone(),
-            pty: spawned,
-            shared: self.shared.clone(),
-            wake: self.wake.clone(),
-            forgotten: forgotten.clone(),
-        };
+        let worker = Worker { addr: addr.clone(), pty: spawned, shared: self.shared.clone(), wake: self.wake.clone(), forgotten: forgotten.clone() };
         std::thread::Builder::new().name(format!("flockr-{}", addr.0.replace('/', "-"))).spawn(move || worker.run(&rx))?;
         self.lock().insert(addr.clone(), Entry { tx, source: Some(source), forgotten });
         Ok(addr)
