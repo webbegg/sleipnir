@@ -4080,8 +4080,10 @@ name = "sleipnir-cards"
 version = "0.1.0"
 dependencies = [
  "rune",
+ "rune-kit",
  "serde",
  "serde_json",
+ "sleipnir-i18n",
  "sleipnir-ui",
 ]
 

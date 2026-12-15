@@ -502,10 +502,17 @@ fn check_figure(id: &str, figure: &Figure) -> Result<(), DocError> {
             Some(i) => err(format!("table `{id}`: row {i} has {} cells for {} columns", rows[i].len(), columns.len())),
             None => Ok(()),
         },
-        Figure::Pictures { items } => match items.iter().find(|p| p.width == 0 || p.height == 0) {
-            Some(p) => err(format!("pictures `{id}`: picture `{}` has no size ({} x {})", p.image, p.width, p.height)),
-            None => Ok(()),
-        },
+        Figure::Pictures { items } => {
+            if let Some(p) = items.iter().find(|p| p.width == 0 || p.height == 0) {
+                return err(format!("pictures `{id}`: picture `{}` has no size ({} x {})", p.image, p.width, p.height));
+            }
+            // Each picture is keyed by its image: one image shown twice would repeat a key.
+            let mut seen = HashSet::new();
+            match items.iter().find(|p| !seen.insert(p.image.as_str())) {
+                Some(p) => err(format!("pictures `{id}`: names `{}` twice", p.image)),
+                None => Ok(()),
+            }
+        }
         Figure::Bars { .. } | Figure::Diff { .. } | Figure::Code { .. } => Ok(()),
     }
 }

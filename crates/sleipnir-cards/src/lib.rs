@@ -3,10 +3,12 @@
 //! deep blue-black with two colour families (an ice-cyan accent for what is calm, ember for what
 //! is hot), which any app may offer. [`doc`] is the card document an agent sends: typed blocks,
 //! actions and facts, read and checked by [`doc::Card::parse`]. [`facts`] draws a card's states and reference in
-//! one line.
+//! one line. [`card`] draws a whole card (blocks, questions, actions) and keeps what the person
+//! picked in [`card::Picks`].
 
 #![forbid(unsafe_code)]
 
+pub mod card;
 pub mod doc;
 pub mod facts;
 pub mod images;

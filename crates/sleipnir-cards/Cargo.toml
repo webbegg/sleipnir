@@ -7,8 +7,10 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+sleipnir-i18n = { path = "../sleipnir-i18n" }
 sleipnir-ui = { path = "../sleipnir-ui" }
 rune.workspace = true
+rune-kit.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

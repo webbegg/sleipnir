@@ -100,6 +100,7 @@ fn studio_card_doc_refuses_broken_references() {
         ("revision.new twice", Box::new(|v| v["revision"]["new"] = json!(["why", "why"])), "`why`"),
         ("zero-width picture", Box::new(|v| block_mut(v, "shots")["figure"]["items"][0]["width"] = json!(0)), "`login-before`"),
         ("zero-height picture", Box::new(|v| block_mut(v, "shots")["figure"]["items"][2]["height"] = json!(0)), "`login-new`"),
+        ("picture named twice", Box::new(|v| block_mut(v, "shots")["figure"]["items"][1]["image"] = json!("login-before")), "`login-before` twice"),
         ("file pr_url", Box::new(|v| v["facts"]["reference"]["pr_url"] = json!("file:///etc/passwd")), "pr_url"),
         ("javascript pr_url", Box::new(|v| v["facts"]["reference"]["pr_url"] = json!("javascript:alert(1)")), "pr_url"),
     ];
