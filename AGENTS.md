@@ -22,6 +22,7 @@ settings, toasts, tray and the plugin host.
 | `crates/sleipnir-window-list` | The OS's list of windows (macOS) |
 | `apps/desktop` | Sleipnir's reference app, with example plugins |
 | `apps/devflow` | Devflow, a dev-session orchestrator (in progress; plan outside the repo) |
+| `apps/flockr` | Flockr, a terminal rebuilding ZenTerm's look and features (in progress; plan outside the repo) |
 | `apps/starter`, `apps/menubar` | Templates to copy for a new app in this repo |
 | `templates/app` | The `cargo generate` template for an app in its own repo, on a release tag (`docs/use-sleipnir.md`) |
 

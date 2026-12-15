@@ -1,0 +1,10 @@
+{
+  "terminal.title": "Terminal",
+  "terminal.screen": "Terminal",
+  "terminal.scroll": "Scrollback",
+  "command.new_tab": "New Tab",
+  "settings.title": "Flockr",
+  "settings.desc": "How Flockr's terminals behave.",
+  "settings.option_as_alt": "Option as Alt",
+  "settings.option_as_alt.desc": "The Option key sends Alt (an Escape prefix) to the program, as Meta does in a Linux terminal."
+}

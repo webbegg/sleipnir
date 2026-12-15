@@ -203,6 +203,7 @@ load without asking for approval, and reload whenever you save. See
 | <picture><source media="(prefers-color-scheme: dark)" srcset="apps/menubar/tests/golden/page-dark.png"><img alt="Menubar" src="apps/menubar/tests/golden/page-light.png" width="160"></picture> | [`apps/menubar`](apps/menubar/README.md) | The template for a menu-bar app |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="apps/desktop/tests/golden/palette-dark.png"><img alt="Desktop" src="apps/desktop/tests/golden/palette-light.png" width="160"></picture> | [`apps/desktop`](apps/desktop/README.md) | Sleipnir's reference app, with example plugins |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="apps/devflow/tests/golden/flow-board-dark.png"><img alt="Devflow" src="apps/devflow/tests/golden/flow-board-light.png" width="160"></picture> | [`apps/devflow`](apps/devflow/README.md) | *In progress.* A dev-session orchestrator: role sessions of coding agents on an [opencode](https://opencode.ai) server, with chat, terminals and the flow's files |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="apps/flockr/tests/golden/split-dark.png"><img alt="Flockr" src="apps/flockr/tests/golden/split-light.png" width="160"></picture> | [`apps/flockr`](apps/flockr/README.md) | *In progress.* A terminal rebuilding [ZenTerm](https://github.com/praxis-labs-io/zen-term)'s look and features on Sleipnir |
 
 ## Testing
 

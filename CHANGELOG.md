@@ -20,6 +20,10 @@ anything; [ROADMAP.md](ROADMAP.md) says what each version brings.
 - **The desktop app in each release**, as `sleipnir-X.Y.Z-macos-universal.zip`. It isn't
   signed by an Apple Developer ID or notarized yet: macOS asks once before it opens. A
   maintainer builds it from the tag and attaches it (`scripts/release-app.py`).
+- **`apps/flockr`** (in progress): Flockr, a terminal rebuilding
+  [ZenTerm](https://github.com/praxis-labs-io/zen-term) on Sleipnir. So far: the app with
+  canned panes and its scenes, and a local pane host that runs programs on PTYs and ends each
+  one's process group on close and quit (at most 3 s). Live panes come next.
 
 ## [0.1.0] - 2026-12-14
 
