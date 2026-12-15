@@ -121,7 +121,7 @@ impl LastTurn {
             .py(PAD_Y)
             .radius(RADIUS.xl)
             .fill(t.k.c.layer_02)
-            .child(text(shown).key(format!("{key}-text")).font(font).color(t.text()).a11y_hidden());
+            .child(text(shown).key(format!("{key}-text")).font(font).color(t.text()).wrap().a11y_hidden());
         let (name, words) = match said {
             Said::Working => (t!("chat.tail.working").to_owned(), format!("{}{ELLIPSIS}", t!("chat.tail.working"))),
             Said::Reply(r) => {
