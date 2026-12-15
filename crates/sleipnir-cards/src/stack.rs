@@ -59,9 +59,10 @@ pub const WIDTH: f32 = crate::card::WIDTH;
 const PEEK_STEP: f32 = SPACE.sm;
 /// A peek's height: more than shows, the card covers the rest.
 const PEEK_H: f32 = SPACE.xxl;
-/// The accent dot on an arrow, and how far it sits in from the button's corner.
+/// The accent dot on an arrow, and how far it sits out past the button's corner, clear of the
+/// chevron.
 const DOT: f32 = 6.0;
-const DOT_INSET: f32 = SPACE.xs;
+const DOT_INSET: f32 = -DOT / 2.0;
 /// Between the stage and the pager, and between the pager's parts.
 const GAP: f32 = SPACE.md;
 
