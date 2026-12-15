@@ -15,6 +15,7 @@ use alacritty_terminal::term::{Config, MIN_COLUMNS, MIN_SCREEN_LINES, Term, Term
 use alacritty_terminal::vte::ansi::{Color as GridColor, CursorShape as GridCursorShape, NamedColor, Processor, StdSyncHandler};
 
 use crate::TermEvent;
+use crate::osc7::Osc7;
 use crate::snapshot::{Cell, CellFlags, CellWidth, Color, Cursor, CursorShape, Modes, Pos, Row, Snapshot};
 
 /// Rows of scrollback kept above the screen.
@@ -74,6 +75,8 @@ pub(crate) struct Core {
     term: Term<Listener>,
     parser: Processor<StdSyncHandler>,
     pending: Arc<Mutex<Pending>>,
+    /// The engine leaves OSC 7 (the current folder) unhandled: this reads it.
+    osc7: Osc7,
     title: String,
     /// The rows of the last snapshot: an unchanged row is reused from here.
     rows: Vec<Arc<Row>>,
@@ -89,15 +92,24 @@ impl Core {
             term: Term::new(config, &clamp(cols, rows), listener),
             parser: Processor::new(),
             pending,
+            osc7: Osc7::default(),
             title: String::new(),
             rows: Vec::new(),
             generation: 0,
         }
     }
 
-    /// Parses `bytes`.
+    /// Parses `bytes`; a folder (OSC 7) is queued in order with the engine's events.
     pub(crate) fn feed(&mut self, bytes: &[u8]) {
-        self.parser.advance(&mut self.term, bytes);
+        let mut folders = Vec::new();
+        self.osc7.feed(bytes, |end, path| folders.push((end, path)));
+        let mut at = 0;
+        for (end, path) in folders {
+            self.parser.advance(&mut self.term, &bytes[at..end]);
+            at = end;
+            self.pending.lock().unwrap_or_else(PoisonError::into_inner).events.push(TermEvent::Cwd(path.into()));
+        }
+        self.parser.advance(&mut self.term, &bytes[at..]);
     }
 
     /// When a synchronized update (`?2026`) the program began runs out, if one is pending.

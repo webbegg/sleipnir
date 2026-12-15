@@ -184,6 +184,15 @@ fn terminal_title_and_bell_events() {
     assert_eq!(t.snapshot().title, "two");
 }
 
+/// OSC 7 gives the shell's folder as an event; two in a row keep the last.
+#[test]
+fn terminal_osc7_reports_the_folder() {
+    let t = Terminal::canned(b"\x1b]7;file://mac/Users/me\x07$ \x1b]7;file://mac/a\x1b\\\x1b]7;file://mac/b%20c\x1b\\", 10, 2);
+    assert_eq!(t.take_events(), [TermEvent::Cwd("/b c".into())]);
+    let t = Terminal::canned(b"\x1b]7;file://mac/one\x07\x07\x1b]7;file://mac/two\x07", 10, 2);
+    assert_eq!(t.take_events(), [TermEvent::Cwd("/one".into()), TermEvent::Bell, TermEvent::Cwd("/two".into())]);
+}
+
 #[test]
 fn terminal_replies_are_written_back() {
     let (control, _seen, log) = fake();

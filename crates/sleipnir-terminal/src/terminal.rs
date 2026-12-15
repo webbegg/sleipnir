@@ -44,6 +44,8 @@ pub enum TermEvent {
     Title(String),
     /// The program rang the bell (BEL).
     Bell,
+    /// The shell's current folder (OSC 7, `file://host/path`), percent-decoded.
+    Cwd(std::path::PathBuf),
     /// The source's output ended: the program is gone.
     Exited,
 }
@@ -181,6 +183,10 @@ fn push_event(events: &mut Vec<TermEvent>, event: TermEvent) {
     match (events.last_mut(), &event) {
         (Some(TermEvent::Title(last)), TermEvent::Title(title)) => {
             last.clone_from(title);
+            return;
+        }
+        (Some(TermEvent::Cwd(last)), TermEvent::Cwd(path)) => {
+            last.clone_from(path);
             return;
         }
         (Some(TermEvent::Bell), TermEvent::Bell) => return,
