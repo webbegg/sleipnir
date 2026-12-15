@@ -150,6 +150,18 @@ pub(crate) fn readable(spec: &str) -> bool {
     DEFAULT_LEADER.parse::<Chord>().is_ok_and(|l| Shortcut::read(spec, l).is_ok())
 }
 
+/// The command other than `id` whose shipped keys in `def`'s app (its own, or the app's in their
+/// place) clash with `spec`, read with the default leader (`AppDef::check`).
+pub(crate) fn default_clash(def: &crate::AppDef, kernel: &sleipnir_kernel::Kernel<App>, id: &str, spec: &str) -> Option<&'static str> {
+    let leader = DEFAULT_LEADER.parse::<Chord>().ok()?;
+    let mine = Shortcut::read(spec, leader).ok()?;
+    kernel.commands.iter().filter(|c| c.id != id).map(|c| c.id).find(|other| {
+        let theirs = def.shortcut_default(other).or_else(|| kernel.commands.get(other).and_then(|c| c.keybind));
+        let theirs = theirs.and_then(|s| Shortcut::read(s, leader).ok()).unwrap_or_default();
+        mine.combos.iter().any(|k| theirs.combos.iter().any(|t| overlaps(k, t)))
+    })
+}
+
 /// The shortcut `cmd` answers to now.
 pub fn effective(s: &App, cmd: &Cmd) -> Option<Shortcut> {
     override_for(s, cmd.id).or_else(|| default_of(s, cmd)).filter(|sc| !sc.combos.is_empty())

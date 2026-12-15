@@ -1,4 +1,4 @@
-//! Flockr's theme, `flockr`: the chrome derived from a terminal theme ([`derive`], ZenTerm's
+//! Flockr's theme, `flockr`: the chrome derived from a terminal theme ([`mod@derive`], ZenTerm's
 //! deriver) and laid onto sleipnir-ui's tokens, dark from Zen Ink (ZenTerm's own) and light from
 //! GitHub Light Default (projekt0n/github-nvim-theme), both MIT and credited in `NOTICE`. It is
 //! the app's default theme; under it the terminal is painted from the same file
@@ -53,15 +53,29 @@ pub fn terminal_palette(p: &Pal) -> Option<TermPalette> {
     active(p).then(|| palette_of(terminal(p.dark)))
 }
 
+/// The cursor and the text drawn on it: the file's, else the accent (ZenTerm's cursor) and the
+/// ground. A text that doesn't hold 4.5:1 on the cursor gives way to the ground or the
+/// foreground, whichever holds more (GitHub Light's cursor-text is a lighter blue on blue).
+pub fn cursor_colours(t: &Ghostty) -> (Rgb, Rgb) {
+    let cursor = t.cursor.unwrap_or_else(|| t.accent());
+    let text = t.cursor_text.unwrap_or(t.background);
+    if derive::contrast(text, cursor) >= derive::SOLID_GLYPH_CONTRAST {
+        return (cursor, text);
+    }
+    let side = if derive::contrast(t.background, cursor) >= derive::contrast(t.foreground, cursor) { t.background } else { t.foreground };
+    (cursor, side)
+}
+
 /// A Ghostty theme's terminal colours. The cursor is the file's, else the accent (ZenTerm's
 /// cursor); the cursor's text and the selection fall back to the ground and the text.
 pub fn palette_of(t: &Ghostty) -> TermPalette {
+    let (cursor, cursor_text) = cursor_colours(t);
     TermPalette {
         ansi: t.ansi.map(Rgb::color),
         foreground: t.foreground.color(),
         background: t.background.color(),
-        cursor: t.cursor.unwrap_or_else(|| t.accent()).color(),
-        cursor_text: t.cursor_text.unwrap_or(t.background).color(),
+        cursor: cursor.color(),
+        cursor_text: cursor_text.color(),
         selection_background: t.selection_background.unwrap_or_else(|| blend(t.foreground, t.background, 0.25)).color(),
         selection_foreground: t.selection_foreground.unwrap_or(t.foreground).color(),
     }

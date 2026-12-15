@@ -186,6 +186,21 @@ fn shell_app_defaults_keys_unknown_command_fails_the_check() {
     UNKNOWN.check();
 }
 
+/// An app's default may not take keys another command ships with: both would answer them.
+#[test]
+#[should_panic(expected = "AppDef.shortcut_defaults: \"sidebar.toggle\" gets \"mod+shift+p\", which \"palette.open\" already has")]
+fn shell_app_defaults_keys_clashing_with_another_commands_fails_the_check() {
+    static CLASH: AppDef = AppDef { shortcut_defaults: &[("sidebar.toggle", "mod+shift+p")], ..BASE };
+    CLASH.check();
+}
+
+/// Replacing a command's keys frees its old ones: another command's default may then take them.
+#[test]
+fn shell_app_defaults_keys_may_take_keys_another_default_gave_up() {
+    static SWAP: AppDef = AppDef { shortcut_defaults: &[("palette.open", "mod+shift+p"), ("sidebar.toggle", "mod+k")], ..BASE };
+    SWAP.check();
+}
+
 #[test]
 #[should_panic(expected = "AppDef.shortcut_defaults: \"sidebar.toggle\" gets \"mod+\", which is no shortcut")]
 fn shell_app_defaults_keys_unreadable_spec_fails_the_check() {

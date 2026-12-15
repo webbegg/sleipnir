@@ -152,6 +152,9 @@ impl AppDef {
             for (id, spec) in self.shortcut_defaults {
                 assert!(kernel.commands.get(id).is_some(), "AppDef.shortcut_defaults: {id:?} is no command of the shell or the app");
                 assert!(crate::keymap::readable(spec), "AppDef.shortcut_defaults: {id:?} gets {spec:?}, which is no shortcut");
+                if let Some(other) = crate::keymap::default_clash(self, &kernel, id, spec) {
+                    panic!("AppDef.shortcut_defaults: {id:?} gets {spec:?}, which {other:?} already has");
+                }
             }
         }
         let config = self.config.get();

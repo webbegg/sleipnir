@@ -160,6 +160,22 @@ fn flockr_theme_terminal_is_zen_ink_in_dark_and_github_light_in_light() {
     }
 }
 
+/// The character under the cursor stays readable: a file's `cursor-text` that doesn't hold
+/// 4.5:1 on its cursor (GitHub Light's #3c9cff on #0969da) gives way to the ground or the text,
+/// whichever holds more.
+#[test]
+fn flockr_theme_terminal_cursor_text_holds_on_the_cursor() {
+    for text in [ZEN_INK, GITHUB_LIGHT] {
+        let file = Ghostty::parse(text).unwrap();
+        let (cursor, on) = theme::cursor_colours(&file);
+        assert_eq!(cursor, file.cursor.unwrap());
+        assert!(derive::contrast(on, cursor) >= derive::SOLID_GLYPH_CONTRAST, "{on:?} on {cursor:?}");
+        assert_eq!(theme::palette_of(&file).cursor_text, on.color());
+    }
+    let zen = Ghostty::parse(ZEN_INK).unwrap();
+    assert_eq!(theme::cursor_colours(&zen).1, zen.cursor_text.unwrap(), "a cursor-text that holds is kept");
+}
+
 #[test]
 fn flockr_theme_terminal_under_another_theme_keeps_its_own_look() {
     let mut rt = runtime_for(App::new(&DEF), true);

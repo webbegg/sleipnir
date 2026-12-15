@@ -228,18 +228,44 @@ struct Demo {
     t: Theme<'static>,
     pane: Pane,
     size: (f32, f32),
+    palette: Option<crate::TermPalette>,
 }
 
 fn view(s: &Demo, _: &mut Cx<Demo>) -> El {
-    let v = TerminalView::new("t", &s.pane).on_pane(|s: &mut Demo| &mut s.pane).build(s.t);
+    let v = TerminalView::new("t", &s.pane).palette(s.palette).on_pane(|s: &mut Demo| &mut s.pane).build(s.t);
     rune::el().w_full().h_full().child(col().key("window").w(s.size.0).h(s.size.1).child(v))
 }
 
 fn mount(t: Theme<'static>, bytes: &str) -> (Runtime<Demo>, Log) {
     let (term, log) = canned(bytes.as_bytes(), 40, 10);
-    let mut rt = Runtime::new(Demo { t, pane: Pane::new(term), size: WIN }, view, WIN, Env::new(t.dark(), 2.0));
+    let mut rt = Runtime::new(Demo { t, pane: Pane::new(term), size: WIN, palette: None }, view, WIN, Env::new(t.dark(), 2.0));
     settle(&mut rt);
     (rt, log)
+}
+
+/// The focused cursor under a palette: its fill, and the text drawn on it with its ink.
+fn palette_cursor(bytes: &str) -> (rune::Color, Vec<(String, Option<rune::Color>)>) {
+    let (mut rt, _) = mount(both()[0], bytes);
+    rt.update(|s, _| s.palette = Some(crate::look::tests::palette()));
+    focus(&mut rt);
+    let all = rt.elements();
+    let mark = all.iter().find(|e| e.key.as_deref() == Some("t-cursor")).expect("a cursor");
+    let inside = all.iter().filter(|e| e.path.starts_with(&mark.path) && e.path != mark.path);
+    (mark.fill, inside.filter_map(|e| e.text.clone().map(|t| (t, e.text_color))).collect())
+}
+
+/// A palette's block cursor is solid in its colour, with the cell's character redrawn on it in
+/// the cursor's text colour; on a blank cell, and on concealed (SGR 8) text, it draws none.
+#[test]
+fn terminal_look_palette_cursor_is_solid_and_redraws_its_glyph_but_never_concealed_text() {
+    let p = crate::look::tests::palette();
+    let (fill, glyphs) = palette_cursor("ab\x1b[D");
+    assert_eq!(fill, p.cursor);
+    assert_eq!(glyphs, [("b".to_owned(), Some(p.cursor_text))]);
+    assert_eq!(palette_cursor("ab").1, [], "a blank cell: no glyph");
+    assert_eq!(palette_cursor("a\x1b[8mpw\x1b[0m\x1b[D").1, [], "concealed text stays concealed");
+    let (_, wide) = palette_cursor("a\u{6f22}\x1b[2D");
+    assert_eq!(wide, [("\u{6f22}".to_owned(), Some(p.cursor_text))], "a wide cell's character");
 }
 
 fn settle(rt: &mut Runtime<Demo>) {

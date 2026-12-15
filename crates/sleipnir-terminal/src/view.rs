@@ -47,7 +47,7 @@ use crate::pane::Pane;
 use crate::rows::RowCache;
 use crate::scrollbar::{self, BAR_W};
 use crate::select::Selection;
-use crate::snapshot::{CellWidth, CursorShape, Snapshot};
+use crate::snapshot::{CellFlags, CellWidth, CursorShape, Snapshot};
 use crate::wire::{self, Pick};
 
 /// The room around the screen.
@@ -209,10 +209,11 @@ fn cursor(key: &str, look: &TermLook, snap: &Snapshot, focused: bool) -> Option<
     // It changes at once, as the program moves it: no easing between shapes or places.
     let mark = el().key(format!("{key}-cursor")).inert().a11y_hidden().instant_changes().transition(rune::Transition::none());
     Some(match (snap.cursor.shape, focused, look.cursor_text) {
-        // A palette's cursor is solid, with the cell's character redrawn on it in its own ink.
+        // A palette's cursor is solid, with the cell's character redrawn on it in its own ink;
+        // concealed text (SGR 8) stays concealed, as the row draws it.
         (CursorShape::Block, true, Some(ink)) => {
             let mut glyph = String::new();
-            if let Some(cell) = snap.cell(usize::from(col), usize::from(row)).filter(|c| c.ch != ' ') {
+            if let Some(cell) = snap.cell(usize::from(col), usize::from(row)).filter(|c| c.ch != ' ' && !c.flags.contains(CellFlags::HIDDEN)) {
                 cell.push_text(&mut glyph);
             }
             let block = mark.absolute(x, y).size(w, look.cell_h).fill(look.cursor);
