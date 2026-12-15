@@ -214,15 +214,33 @@ fn flockr_panes_tabs_a_background_tab_closing_keeps_the_focus() {
     assert_eq!(focused(&rt), before);
 }
 
-/// Closing the main window (its close hook) ends every terminal and forgets the tabs, so a
-/// window opened again starts with a fresh tab rather than panes whose shells are gone.
+/// Closing the main window (its close hook) ends every terminal; the next tick with the window
+/// closed forgets the tabs, so a window opened again starts with a fresh tab rather than panes
+/// whose shells are gone.
 #[test]
 fn flockr_panes_tabs_closing_the_window_forgets_its_tabs() {
     let mut rt = flockr();
     press(&mut rt, Key::Command('d'), primary());
     press(&mut rt, Key::Command('t'), primary());
     rt.update(sleipnir_shell::windows::on_close_main);
+    rt.frame(1.0);
     assert!(st(&rt).tabs.is_empty());
+    assert!(!st(&rt).ended, "ready for a reopened window");
+}
+
+/// Quitting runs the same close hook with the window still open: the panes stay drawn while
+/// their groups end, and nothing starts a shell after the teardown, which would outlive it.
+#[test]
+fn flockr_panes_tabs_quitting_keeps_the_tabs_and_starts_nothing() {
+    let mut rt = flockr();
+    press(&mut rt, Key::Command('d'), primary());
+    rt.update(|s: &mut App, _: &mut rune::Tx| sleipnir_shell::prefs::on_close(s));
+    rt.frame(1.0);
+    assert_eq!(st(&rt).tabs.len(), 1, "still drawn");
+    assert!(st(&rt).ended);
+    assert!(!st(&rt).may_spawn(), "no shell after the teardown");
+    press(&mut rt, Key::Command('t'), primary());
+    assert_eq!(st(&rt).tabs.len(), 1, "no new tab either");
 }
 
 /// With no tabs left (the window closing), the tab keys do nothing, and panic nowhere.

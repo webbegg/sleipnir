@@ -167,13 +167,19 @@ impl State {
         }
     }
 
-    /// The main window closed: every terminal's group ends (at most 3 s) and the tabs go, so a
-    /// window opened again starts with a fresh tab, not panes whose shells are gone.
+    /// The close hook, run when the main window closes and when the app quits (window still
+    /// open): every terminal's group ends (at most 3 s), and nothing opens a pane after it, so
+    /// no shell outlives the teardown. The tabs stay drawn; [`ingest`] forgets them on a tick
+    /// that sees the window closed, ready for a fresh tab if it opens again.
     pub fn end_all(&mut self) {
         #[cfg(unix)]
         self.host.close_all();
-        self.tabs.clear();
-        self.current = 0;
+        self.ended = true;
+    }
+
+    /// Whether a new pane may open: not after the close hook ended everything.
+    pub fn may_spawn(&self) -> bool {
+        !self.ended
     }
 
     /// Closes pane `id` of tab `tab`: its parent collapses; the tab's last pane closes the tab.
@@ -231,6 +237,9 @@ fn close_main(s: &App, tx: &mut Tx) {
 /// Opens a tab after the others and shows it.
 pub fn new_tab(s: &mut App, tx: &mut Tx) {
     let st = state(s);
+    if !st.may_spawn() {
+        return;
+    }
     let tab = st.make_tab();
     st.tabs.push(tab);
     let last = st.tabs.len() - 1;
@@ -247,7 +256,7 @@ impl State {
     /// Splits the current tab's focused pane along `axis`; the new pane, after it, starts in
     /// the focused pane's folder and takes the keyboard (on screen too, given `tx`).
     pub fn split_focused(&mut self, axis: Axis, tx: Option<&mut Tx>) {
-        let Some(cwd) = self.tab().map(Tab::cwd) else { return };
+        let Some(cwd) = self.tab().map(Tab::cwd).filter(|_| self.may_spawn()) else { return };
         let (id, term) = self.new_term(cwd);
         let Some(tab) = self.tab_mut() else { return };
         if tab.tree.split(tab.focus, axis, id) {
@@ -344,10 +353,20 @@ pub fn ingest(s: &mut App, tx: &mut Tx) -> bool {
     {
         changed |= start(s);
     }
-    // The running app's main window opened again after its last tab closed it: a fresh tab.
-    let reopened = s.main_open && s.handle.is_some();
+    // The main window closed after the close hook ended its terminals: forget the tabs. Only
+    // a closed window, not a quit (whose window stays open while it ends), clears the way.
+    let main_open = s.main_open;
     let st = state(s);
-    if reopened && st.tabs.is_empty() {
+    if st.ended && !main_open {
+        st.tabs.clear();
+        st.current = 0;
+        st.ended = false;
+        changed = true;
+    }
+    // The running app's main window opened again with no tabs: a fresh tab.
+    let reopened = main_open && s.handle.is_some();
+    let st = state(s);
+    if reopened && st.tabs.is_empty() && st.may_spawn() {
         let tab = st.make_tab();
         st.tabs.push(tab);
         st.current = 0;
@@ -389,7 +408,7 @@ fn start(s: &mut App) -> bool {
     use crate::host::{Gate, Host};
     let live = Gate::of(s.handle.is_some(), rune::is_headless());
     let st = state(s);
-    if live == Gate::Closed || st.host.gate() == Gate::Open {
+    if live == Gate::Closed || st.host.gate() == Gate::Open || !st.may_spawn() {
         return false;
     }
     let Some(waker) = st.waker.clone() else { return false };

@@ -91,6 +91,16 @@ fn hostname() -> String {
     String::from_utf8(out.stdout).unwrap()
 }
 
+/// The host the wrapper names is the one Flockr takes as this machine: else every folder
+/// would be ignored and new panes would start at home.
+#[test]
+fn flockr_host_zsh_osc7_host_is_the_local_one() {
+    if !Path::new(ZSH).exists() {
+        return;
+    }
+    assert!(hostname().eq_ignore_ascii_case(&sleipnir_flockr::tabs::local_host()), "{} vs {}", hostname(), sleipnir_flockr::tabs::local_host());
+}
+
 /// The user has no `ZDOTDIR` (most macOS users): their files are read from `$HOME`, `ZDOTDIR`
 /// ends unset, and history stays in `$HOME`.
 #[test]

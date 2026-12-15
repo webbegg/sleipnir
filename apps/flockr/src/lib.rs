@@ -142,6 +142,9 @@ pub struct State {
     pub next_tab: u32,
     /// What the view's handlers get for a pane that is gone (a key racing a close).
     pub spare: Pane,
+    /// The close hook ended every terminal (the main window closing, or a quit): no pane
+    /// opens until a tick sees the window closed and forgets the tabs ([`tabs::ingest`]).
+    pub ended: bool,
 }
 
 impl Default for State {
@@ -158,6 +161,7 @@ impl Default for State {
             next_pane: 0,
             next_tab: 0,
             spare: Pane::new(Terminal::canned(b"", 80, 24)),
+            ended: false,
         };
         let tab = st.make_tab();
         st.tabs.push(tab);

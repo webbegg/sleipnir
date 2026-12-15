@@ -25,8 +25,7 @@ pub fn install(app_dir: &Path) -> io::Result<PathBuf> {
     if std::fs::read_to_string(&file).ok().as_deref() != Some(ZSHENV) {
         std::fs::create_dir_all(&dir)?;
         let part = dir.join(format!(".zshenv.{}.part", std::process::id()));
-        std::fs::write(&part, ZSHENV)?;
-        std::fs::rename(&part, &file).inspect_err(|_| {
+        std::fs::write(&part, ZSHENV).and_then(|()| std::fs::rename(&part, &file)).inspect_err(|_| {
             let _ = std::fs::remove_file(&part);
         })?;
     }
