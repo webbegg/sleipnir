@@ -12,7 +12,9 @@ anything; [ROADMAP.md](ROADMAP.md) says what each version brings.
 
 - **`sleipnir-cards`**: a new optional crate for cards an agent brings the person: the Void
   theme (deep blue-black with an ice-cyan accent and ember for what is hot) and the card
-  document (typed blocks, actions, facts and a past card's outcome, checked by `Card::parse`).
+  document (typed blocks, actions, facts and a past card's outcome, checked by `Card::parse`), `FactStrip`, a card's states and reference in one
+  line, `ResponseCard`, a card drawn with its questions, picks and actions, and `CardStack`,
+  one card at a time with a pager and unread marks.
 - **`sleipnir-ui`**: the card stack's motion tokens, `motion::{GLIDE, PAGE, DROP, ARRIVE}` with
   their shifts and scales.
 
