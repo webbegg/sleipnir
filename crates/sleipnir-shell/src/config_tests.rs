@@ -189,3 +189,13 @@ fn a_config_is_parsed_once() {
 fn reading_a_config_the_shell_cant_mount_stops_the_app() {
     Config::new(r#"{"format": 1, "id": "q", "name": "Q", "windows": []}"#).get();
 }
+
+#[test]
+fn default_theme_is_read_from_the_config_and_optional() {
+    let plain = parse(&with(MAIN, "")).unwrap();
+    assert_eq!(plain.default_theme, None);
+    let text = format!(r#"{{"format": 1, "id": "q", "name": "Q", "defaultTheme": "void", "windows": {MAIN}}}"#);
+    assert_eq!(parse(&text).unwrap().default_theme.as_deref(), Some("void"));
+    let empty = format!(r#"{{"format": 1, "id": "q", "name": "Q", "defaultTheme": " ", "windows": {MAIN}}}"#);
+    assert!(problem(&empty).contains("defaultTheme"), "a blank default is refused");
+}

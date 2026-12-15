@@ -229,6 +229,8 @@ impl Feature<App> for Settings {
 #[cfg(test)]
 mod app_pages_tests;
 #[cfg(test)]
+mod default_theme_tests;
+#[cfg(test)]
 mod layout_tests;
 #[cfg(test)]
 mod page_keys_tests;

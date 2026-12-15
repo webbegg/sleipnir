@@ -24,7 +24,7 @@ pub fn dark<S>(s: &App, cx: &Cx<S>) -> bool {
 /// Points the palette at the chosen theme. Cheap; the view calls it every frame so the palette
 /// can never disagree with the settings.
 pub fn sync_theme(s: &App) {
-    themes::set_active(s.settings.theme.as_deref().unwrap_or(themes::DEFAULT));
+    themes::set_active(s.settings.theme.as_deref().unwrap_or(s.def.default_theme()));
 }
 
 /// The native chrome's light or dark for `scheme`: the window opens in it (`crate::run`), and

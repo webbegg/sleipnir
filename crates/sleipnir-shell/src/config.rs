@@ -3,7 +3,7 @@
 //! Format 1, field names in camelCase:
 //! `{"format": 1, "id": …, "name": …, "windows": [{"label", "layout", "title", "width",
 //! "height", "minWidth"?, "minHeight"?, "create"?}], "tray"?: {"title"?, "tooltip"?,
-//! "iconIsTemplate"?, "menu": […]}}`, a menu item's text a `"title"` or a `"titleKey"` of the
+//! "iconIsTemplate"?, "menu": […]}, "defaultTheme"?}`, a menu item's text a `"title"` or a `"titleKey"` of the
 //! app's own catalog ([`Title`]). Unknown fields are refused.
 
 use std::collections::HashMap;
@@ -71,6 +71,11 @@ pub struct AppConfig {
     pub windows: Vec<Window>,
     /// The menu-bar icon and its menu, if the app has one.
     pub tray: Option<Tray>,
+    /// The theme the app opens in until the person picks one: a theme id (`"void"`), which a
+    /// feature may register; the shell's default (OpenCode) when none. An id no theme has falls
+    /// back to the shell's default, as a stale stored choice does.
+    #[serde(default)]
+    pub default_theme: Option<String>,
 }
 
 impl AppConfig {
@@ -92,6 +97,9 @@ impl AppConfig {
     fn check(&self) -> Result<(), String> {
         if self.format != 1 {
             return Err(format!("format {} isn't one this shell reads: use \"format\": 1", self.format));
+        }
+        if self.default_theme.as_deref().is_some_and(|t| t.trim().is_empty()) {
+            return Err("\"defaultTheme\" is blank: name a theme, or leave it out for the shell's".into());
         }
         let n = self.windows.len();
         if n == 0 || n > 2 {

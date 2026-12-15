@@ -93,6 +93,12 @@ impl AppDef {
         &self.config.get().name
     }
 
+    /// The theme the app opens in until the person picks one: the config's `defaultTheme`, or
+    /// the shell's default. Picking it stores no choice, so a later default reaches them.
+    pub fn default_theme(&self) -> &'static str {
+        self.config.get().default_theme.as_deref().unwrap_or(sleipnir_ui::themes::DEFAULT)
+    }
+
     /// The config's window: its layout, title and sizes.
     pub fn window(&self) -> &'static Window {
         self.config.get().window()
