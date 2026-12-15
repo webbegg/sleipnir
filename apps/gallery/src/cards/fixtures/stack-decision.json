@@ -1,0 +1,13 @@
+{
+  "id": "stack-decision",
+  "title": "Merge the login fix?",
+  "author": "first_mate",
+  "blocks": [
+    { "id": "lead", "type": "answer", "text": "The callback now sets the cookie before it redirects, and the test waits for it." }
+  ],
+  "actions": [{ "id": "merge", "label": "Merge", "primary": true }, { "id": "hold", "label": "Hold" }],
+  "facts": {
+    "states": [{ "kind": "checks", "state": "passed", "words": "13 checks passed" }],
+    "reference": { "project": "orcflow", "pr_label": "#142", "added": 24, "removed": 6 }
+  }
+}

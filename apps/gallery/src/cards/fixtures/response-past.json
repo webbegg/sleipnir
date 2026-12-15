@@ -1,0 +1,16 @@
+{
+  "id": "response-past",
+  "title": "How should the login test wait for the cookie?",
+  "author": "first_mate",
+  "you_asked": "Make the login test stop failing on CI.",
+  "blocks": [
+    { "id": "lead", "type": "answer", "text": "Wait for the cookie instead of sleeping; I can also add a retry while we watch it." },
+    { "id": "how", "type": "question", "label": "Which way should it wait?", "kind": "single",
+      "options": [{ "id": "wait", "label": "Wait for the cookie" }, { "id": "stub", "label": "Stub the clock" }],
+      "recommended": ["wait"] },
+    { "id": "adds", "type": "question", "label": "Anything to add?", "kind": "multi",
+      "options": [{ "id": "retry", "label": "A retry" }, { "id": "log", "label": "Log the timing" }] }
+  ],
+  "actions": [{ "id": "go", "label": "Fix it", "primary": true }, { "id": "later", "label": "Not now" }],
+  "outcome": { "answers": { "how": ["wait"], "adds": ["retry"] }, "chosen": "go", "at": "Yesterday, 4:12 pm" }
+}

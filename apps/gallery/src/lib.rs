@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 
 mod blocks;
+mod cards;
 mod chat;
 mod content;
 mod data;
@@ -40,6 +41,8 @@ pub static DEF: AppDef = AppDef {
         &content::media::Media,
         &chat::streaming::Streaming,
         &chat::conversation::Conversation,
+        &chat::prompt::PromptDemo,
+        &cards::Cards,
         &blocks::onboarding::Onboarding,
         &blocks::dashboard::Dashboard,
         &blocks::settings_page::SettingsPageDemo,
@@ -67,6 +70,7 @@ static CONTENT: ViewGroup = ViewGroup { id: "content", title: || "Content" };
 static BLOCKS: ViewGroup = ViewGroup { id: "blocks", title: || "Blocks" };
 static TYPE_MOTION: ViewGroup = ViewGroup { id: "type-motion", title: || "Typography & motion" };
 static CHAT: ViewGroup = ViewGroup { id: "chat", title: || "Chat" };
+static AGENT_CARDS: ViewGroup = ViewGroup { id: "studio-cards", title: || "Agent cards" };
 static EDITOR: ViewGroup = ViewGroup { id: "editor", title: || "Editor" };
 static TERMINAL: ViewGroup = ViewGroup { id: "terminal", title: || "Terminal" };
 
@@ -131,6 +135,10 @@ pub const VIEWS: &[View] = &[
     View::new("chat-suggestions", || "Suggestions", chat::suggestions::page_view).group(&CHAT),
     View::new("chat-permission", || "Permission", chat::permission::page_view).group(&CHAT),
     View::new("chat-questions", || "Questions", chat::questions::page_view).group(&CHAT),
+    View::new("chat-prompt", || "Prompt", chat::prompt::page_view).group(&CHAT),
+    View::new("card-facts", || "Fact strip", cards::facts::page_view).group(&AGENT_CARDS),
+    View::new("card-response", || "Response card", cards::response::page_view).group(&AGENT_CARDS),
+    View::new("card-stack", || "Card stack", cards::stack::page_view).group(&AGENT_CARDS),
     View::new("editor-code-view", || "Code view", editor::code_view::page_view).group(&EDITOR),
     View::new("editor-find", || "Find", editor::find::page_view).group(&EDITOR),
     View::new("editor-editor", || "Editor", editor::edit::page_view).group(&EDITOR),
@@ -213,6 +221,10 @@ pub const SCENES: &[Scene] = &[
     ("chat-suggestions", |s| views::open(s, "chat-suggestions")),
     ("chat-permission", |s| views::open(s, "chat-permission")),
     ("chat-questions", |s| views::open(s, "chat-questions")),
+    ("chat-prompt", |s| views::open(s, "chat-prompt")),
+    ("card-facts", |s| views::open(s, "card-facts")),
+    ("card-response", |s| views::open(s, "card-response")),
+    ("card-stack", |s| views::open(s, "card-stack")),
     ("editor-code-view", |s| views::open(s, "editor-code-view")),
     ("editor-find", |s| views::open(s, "editor-find")),
     ("editor-editor", |s| views::open(s, "editor-editor")),

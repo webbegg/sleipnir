@@ -1,0 +1,9 @@
+{
+  "id": "stack-attention",
+  "title": "The deploy key expires tomorrow",
+  "author": "app",
+  "blocks": [
+    { "id": "lead", "type": "answer", "text": "Renew it today, or Friday's release cannot go out." }
+  ],
+  "actions": [{ "id": "renew", "label": "Renew now", "primary": true }, { "id": "snooze", "label": "Remind me" }]
+}
