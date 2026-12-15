@@ -65,6 +65,15 @@ fn studio_prompt_last_turn_draws_the_bubble_and_one_reply_line() {
         let words = info(&rt, "last-text");
         assert!(words.rect[3] <= BUBBLE_LINES as f32 * line + 0.5, "the bubble shows at most three lines: {}", words.rect[3]);
         assert!(info(&rt, "last-bubble").rect[1] < reply.rect[1], "the reply sits under the bubble");
+        let (bubble, turn) = (info(&rt, "last-bubble"), info(&rt, "last"));
+        assert!(
+            words.rect[0] + words.rect[2] <= bubble.rect[0] + bubble.rect[2] + 0.5,
+            "the words stay inside the bubble: {:?} in {:?}",
+            words.rect,
+            bubble.rect
+        );
+        assert!(bubble.rect[0] + bubble.rect[2] <= turn.rect[0] + turn.rect[2] + 0.5, "the bubble stays inside the turn");
+        assert!(words.rect[3] > line + 0.5, "the cut prompt wraps onto more than one line: {}", words.rect[3]);
     }
 }
 
