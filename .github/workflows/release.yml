@@ -1,10 +1,11 @@
 name: release
 
-# Publishes a GitHub release when a `vX.Y.Z` tag is pushed, with that version's
-# CHANGELOG.md section as its notes (scripts/release-notes.py). The steps to cut
-# a release are in CONTRIBUTING.md. Nothing is built here: the desktop app's
-# universal zip is built on a maintainer's Mac and attached afterwards
-# (scripts/release-app.py), since a hosted macOS runner took most of an hour.
+# Makes a draft GitHub release when a `vX.Y.Z` tag is pushed, with that
+# version's CHANGELOG.md section as its notes (scripts/release-notes.py). The
+# steps to cut a release are in CONTRIBUTING.md. Nothing is built here: the
+# desktop app's universal zip is built on a maintainer's Mac and attached
+# (scripts/release-app.py), since a hosted macOS runner took most of an hour;
+# that script then publishes the draft, so no release is out without its app.
 
 on:
   push:
@@ -43,9 +44,10 @@ jobs:
       - name: Notes
         run: python3 scripts/release-notes.py "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
 
-      # The release attaches to wherever the tag points when it is created, so a
-      # tag moved since this run started (force-pushed) is refused rather than
-      # released unchecked.
+      # The release is for wherever the tag points, so a tag moved since this run
+      # started (force-pushed) is refused rather than released unchecked. A
+      # release already there (this run re-run) is refused too: GitHub allows a
+      # second draft for a tag, and gh would then find either one.
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -55,6 +57,10 @@ jobs:
             echo "::error::$GITHUB_REF_NAME now points at ${now:-nothing}, not the checked $GITHUB_SHA"
             exit 1
           fi
-          gh release create "$GITHUB_REF_NAME" --verify-tag \
+          if gh release view "$GITHUB_REF_NAME" --json tagName > /dev/null 2>&1; then
+            echo "::error::$GITHUB_REF_NAME already has a release (a draft, maybe); not making another"
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft \
             --title "Sleipnir $GITHUB_REF_NAME" \
             --notes-file "$RUNNER_TEMP/notes.md"
