@@ -163,6 +163,16 @@ impl Core {
         self.term.bounds_to_string(point(start), point(end))
     }
 
+    /// Erases the screen and drops the history, back on the live screen with the cursor home.
+    /// Erasing the screen first moves its lines into the history, which then goes too.
+    pub(crate) fn clear(&mut self) {
+        use alacritty_terminal::vte::ansi::{ClearMode, Handler};
+        self.term.scroll_display(Scroll::Bottom);
+        self.term.clear_screen(ClearMode::All);
+        self.term.clear_screen(ClearMode::Saved);
+        self.term.goto(0, 0);
+    }
+
     pub(crate) fn scroll_to_top(&mut self) {
         self.term.scroll_display(Scroll::Top);
     }

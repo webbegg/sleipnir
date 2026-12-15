@@ -93,6 +93,9 @@ pub static DEF: AppDef = AppDef {
     tray_icon: Some(include_bytes!("../icons/tray.png")),
     tray_state: Some(tray_state),
     tray_text: Some(tray_text),
+    default_theme: None,
+    register_themes: None,
+    shortcut_defaults: &[],
 };
 
 /// The tray icon while paused: the ring with two bars instead of its dot.

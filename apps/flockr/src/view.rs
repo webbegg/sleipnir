@@ -66,6 +66,7 @@ fn node(t: Theme, tab: &Tab, tree: &Tree, depth: usize) -> El {
             Some(term) => {
                 let id = *id;
                 TerminalView::new(format!("flockr-pane-{id}"), &term.pane)
+                    .palette(crate::theme::terminal_palette(t.p))
                     .on_pane(move |s: &mut App| pane_mut(s, id))
                     .label(t!("terminal.screen"))
                     .scroll_label(t!("terminal.scroll"))

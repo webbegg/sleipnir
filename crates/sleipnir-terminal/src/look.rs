@@ -7,6 +7,10 @@
 //! `terminal` crate, MIT, see `NOTICE`); the 256-colour palette goes on from them with xterm's
 //! 6x6x6 cube and its grey ramp, so a program's `38;5;196` is the red it asked for. A 24-bit
 //! colour is taken as it is.
+//!
+//! An app with its own terminal theme hands the view a [`TermPalette`] (a Ghostty theme's
+//! colours, say): its sixteen colours, ground, text, cursor and selection then replace the
+//! tables and the palette's, and the cube and the grey ramp go on as before.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -69,6 +73,40 @@ pub fn rgb(r: u8, g: u8, b: u8) -> Color {
     Color { r: srgb_decode(f32::from(r) / 255.0), g: srgb_decode(f32::from(g) / 255.0), b: srgb_decode(f32::from(b) / 255.0), a: 1.0 }
 }
 
+/// A terminal theme's colours, from the app: they replace the built-in look's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TermPalette {
+    /// The sixteen base colours: 0–7 normal, 8–15 bright.
+    pub ansi: [Color; 16],
+    pub foreground: Color,
+    pub background: Color,
+    pub cursor: Color,
+    /// The text under a block cursor.
+    pub cursor_text: Color,
+    pub selection_background: Color,
+    pub selection_foreground: Color,
+}
+
+impl TermPalette {
+    /// Every colour, for [`LookKey`]: two palettes with the same bits look the same.
+    fn bits(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        let colours = self.ansi.iter().chain([
+            &self.foreground,
+            &self.background,
+            &self.cursor,
+            &self.cursor_text,
+            &self.selection_background,
+            &self.selection_foreground,
+        ]);
+        for c in colours {
+            [c.r, c.g, c.b, c.a].map(f32::to_bits).hash(&mut h);
+        }
+        h.finish()
+    }
+}
+
 /// What the look depends on, to tell whether a cached row still holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LookKey {
@@ -76,6 +114,8 @@ pub struct LookKey {
     cell: (u32, u32),
     dark: bool,
     theme: (usize, u64),
+    /// The app's palette's colours, if it gave one.
+    palette: Option<u64>,
 }
 
 /// The terminal's tokens for one theme.
@@ -92,7 +132,11 @@ pub struct TermLook {
     /// Text in the default colour.
     pub fg: Color,
     pub cursor: Color,
+    /// The text under a block cursor: none keeps the cell's own, under a half-tone block.
+    pub cursor_text: Option<Color>,
     pub selection: Color,
+    /// The text of a selection: none keeps each cell's own.
+    pub selection_text: Option<Color>,
     ansi: [Color; 16],
     key: LookKey,
 }
@@ -114,7 +158,13 @@ fn advance(style: TextStyle, scale: f32) -> f32 {
 }
 
 impl TermLook {
+    /// The built-in look in `t`.
     pub fn new(t: Theme) -> Self {
+        Self::with_palette(t, None)
+    }
+
+    /// The look in `t`, coloured by `palette` when the app gives one.
+    pub fn with_palette(t: Theme, palette: Option<&TermPalette>) -> Self {
         let face = t.font(TextRole::Code);
         let scale = if t.hair > 0.0 { 1.0 / t.hair } else { 1.0 };
         let measured = advance(face, scale);
@@ -123,6 +173,28 @@ impl TermLook {
         let mut style = face.tracking(cell_w - measured).lh(cell_h);
         style.features = "'calt' 0, 'liga' 0";
         let dark = t.dark();
+        let key = LookKey {
+            size: face.size.to_bits(),
+            cell: (cell_w.to_bits(), cell_h.to_bits()),
+            dark,
+            theme: (t.p.theme, t.p.generation),
+            palette: palette.map(TermPalette::bits),
+        };
+        if let Some(p) = palette {
+            return Self {
+                style,
+                cell_w,
+                cell_h,
+                ground: p.background,
+                fg: p.foreground,
+                cursor: p.cursor,
+                cursor_text: Some(p.cursor_text),
+                selection: p.selection_background,
+                selection_text: Some(p.selection_foreground),
+                ansi: p.ansi,
+                key,
+            };
+        }
         let table = if dark { &ANSI_DARK } else { &ANSI_LIGHT };
         Self {
             style,
@@ -131,9 +203,11 @@ impl TermLook {
             ground: t.p.code_bg,
             fg: t.p.term_fg,
             cursor: t.p.term_fg,
+            cursor_text: None,
             selection: t.p.term_fg.alpha(SELECTION_ALPHA[usize::from(!dark)]),
+            selection_text: None,
             ansi: table.map(|[r, g, b]| rgb(r, g, b)),
-            key: LookKey { size: face.size.to_bits(), cell: (cell_w.to_bits(), cell_h.to_bits()), dark, theme: (t.p.theme, t.p.generation) },
+            key,
         }
     }
 
@@ -183,7 +257,7 @@ impl TermLook {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use sleipnir_ui::elements::testing::both;
 
@@ -205,6 +279,54 @@ mod tests {
             assert_eq!(look.fill(Paint::Default), None, "the default ground shows through");
             assert_eq!(look.fill(Paint::Indexed(1)), Some(look.base(1)));
             assert!(look.ink(Paint::Dim(1)).a < 1.0, "dim ink is fainter");
+        }
+    }
+
+    /// A palette whose every colour is distinct: entry `i` of the sixteen is grey `i`.
+    pub(crate) fn palette() -> TermPalette {
+        TermPalette {
+            ansi: std::array::from_fn(|i| rgb(i as u8, i as u8, i as u8)),
+            foreground: rgb(200, 201, 202),
+            background: rgb(20, 21, 22),
+            cursor: rgb(250, 100, 0),
+            cursor_text: rgb(1, 2, 250),
+            selection_background: rgb(40, 80, 120),
+            selection_foreground: rgb(255, 255, 0),
+        }
+    }
+
+    #[test]
+    fn terminal_look_palette_paints_base_bright_ground_cursor_and_selection() {
+        let p = palette();
+        for t in both() {
+            let look = TermLook::with_palette(t, Some(&p));
+            for i in 0..16u8 {
+                assert_eq!(look.ink(Paint::Indexed(i)), p.ansi[usize::from(i)], "base and bright {i}");
+            }
+            assert_eq!((look.ground, look.fg, look.cursor), (p.background, p.foreground, p.cursor));
+            assert_eq!(look.ink(Paint::Default), p.foreground);
+            assert_eq!(
+                (look.cursor_text, look.selection, look.selection_text),
+                (Some(p.cursor_text), p.selection_background, Some(p.selection_foreground))
+            );
+            assert_eq!(look.ink(Paint::Indexed(196)), rgb(255, 0, 0), "the cube is unchanged");
+            assert_eq!(look.ink(Paint::Indexed(232)), rgb(8, 8, 8), "the grey ramp is unchanged");
+            assert_eq!(look.ink(Paint::Rgb(1, 2, 3)), rgb(1, 2, 3), "truecolor is unchanged");
+        }
+    }
+
+    #[test]
+    fn terminal_look_without_a_palette_keeps_todays_colours_and_a_palette_changes_the_key() {
+        for t in both() {
+            let (plain, none) = (TermLook::new(t), TermLook::with_palette(t, None));
+            assert_eq!(none.key(), plain.key());
+            assert_eq!((none.ground, none.fg, none.cursor_text, none.selection_text), (t.p.code_bg, t.p.term_fg, None, None));
+            let p = palette();
+            let with = TermLook::with_palette(t, Some(&p));
+            assert_ne!(with.key(), plain.key());
+            let other = TermPalette { cursor: rgb(0, 255, 0), ..p };
+            assert_ne!(TermLook::with_palette(t, Some(&other)).key(), with.key(), "one colour changed is another look");
+            assert_eq!(TermLook::with_palette(t, Some(&palette())).key(), with.key());
         }
     }
 

@@ -109,6 +109,10 @@
 //!   `apps/starter` and `sleipnir-i18n` do), and `set_locale` so it follows the Language
 //!   setting.
 //! - **Built-in plugins** (`bundled`) and **`--snap` scenes** (`scenes`).
+//! - **Default theme** (`default_theme`, with `register_themes` for the app's own): what the
+//!   app paints in until the user picks a theme; `None` is the shell's.
+//! - **Shortcut defaults** (`shortcut_defaults`): the keys the app ships for shell commands in
+//!   place of the shell's (`[("palette.open", "mod+shift+p")]`); a user's own still wins.
 //!
 //! Two views, two Settings pages or two features with one id stop the app at launch.
 //!
@@ -126,6 +130,8 @@
 #![forbid(unsafe_code)]
 
 pub mod app;
+#[cfg(test)]
+mod app_defaults_tests;
 mod appearance;
 pub mod commands;
 pub mod config;

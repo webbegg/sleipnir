@@ -65,6 +65,9 @@ pub enum Command {
     ScrollToTop,
     /// Scrolls back to the live screen.
     ScrollToBottom,
+    /// Drops the history and erases the screen, back on the live screen, then sends the program
+    /// a form feed (Ctrl-L) so a shell draws its prompt again at the top (⌘K in a terminal).
+    Clear,
 }
 
 /// Everything the worker's inbox carries: output from the reader, and the UI's requests.
@@ -247,6 +250,11 @@ impl Pump {
             Command::ScrollTo(offset) => self.core.scroll_to(offset),
             Command::ScrollToTop => self.core.scroll_to_top(),
             Command::ScrollToBottom => self.core.scroll_to_bottom(),
+            Command::Clear => {
+                self.core.clear();
+                // A failed write is the source's end, which the output side reports.
+                self.shared.writer.send(Out::Bytes(vec![0x0c])).ok();
+            }
         }
         self.dirty = true;
     }

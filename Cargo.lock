@@ -4136,6 +4136,7 @@ dependencies = [
  "rune",
  "rune-i18n",
  "rustix 1.1.6",
+ "serde_json",
  "sleipnir-kernel",
  "sleipnir-settings",
  "sleipnir-shell",

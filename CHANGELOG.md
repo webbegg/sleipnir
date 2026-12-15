@@ -26,9 +26,21 @@ anything; [ROADMAP.md](ROADMAP.md) says what each version brings.
   one's process group on close and quit (at most 3 s). Now usable: your login shell in tabs and
   split panes (⌘T, ⌘D, ⌘⇧D, ⌘W, ⌘1–9, ⌘[ ⌘], ⌘⌥ and ⌘⌃ with an arrow), a tab strip
   titled by each shell, and new panes starting in the shell's folder (zsh is set up for it).
+  Its own theme, Flockr (Zen Ink dark, GitHub Light Default light), with the chrome derived
+  from the terminal theme as ZenTerm does, and the terminal painted from the same file. The
+  dogfood keys: ⌘C, ⌘V, ⌘A and ⌘K (clear) on the focused pane, each in the palette, and the
+  Option as Alt switch applied to every pane.
 - **`sleipnir-terminal`**: `TermEvent::Cwd { host, path }`, the folder a shell reports with
   OSC 7, read across output chunks and ended by BEL or `ESC \`. `TermEvent` is now
   `#[non_exhaustive]`: a `match` on it needs a `_` arm.
+- **`sleipnir-terminal`**: `TerminalView::palette(Option<TermPalette>)`, an app's terminal
+  colours (the sixteen, ground, text, cursor and selection) in place of the built-in look, and
+  `Command::Clear`, which drops the scrollback, erases the screen and sends the program Ctrl-L.
+- **`sleipnir-shell`**: `AppDef::default_theme` (with `register_themes` for an app's own
+  themes), what an app paints in until the user picks a theme, and
+  `AppDef::shortcut_defaults`, the keys an app ships for shell commands in place of the
+  shell's. Every `AppDef` now names the three (`None`, `None`, `&[]` keep today's behaviour).
+  Flockr opens the palette with ⌘⇧P and the leader's P only, leaving ⌘K free.
 
 ## [0.1.0] - 2026-12-14
 

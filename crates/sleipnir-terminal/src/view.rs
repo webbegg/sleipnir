@@ -39,15 +39,15 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use rune::{Cursor as Pointer, El, KeyEvent, PointerButton, PointerEvent, Tx, WheelEvent, col, el, grid, row, spacer};
+use rune::{Cursor as Pointer, El, KeyEvent, PointerButton, PointerEvent, Tx, WheelEvent, col, el, grid, row, spacer, text};
 use sleipnir_ui::foundations::{SPACE, Theme};
 
-use crate::look::TermLook;
+use crate::look::{TermLook, TermPalette};
 use crate::pane::Pane;
 use crate::rows::RowCache;
 use crate::scrollbar::{self, BAR_W};
 use crate::select::Selection;
-use crate::snapshot::{CellWidth, CursorShape, Snapshot};
+use crate::snapshot::{CellFlags, CellWidth, CursorShape, Snapshot};
 use crate::wire::{self, Pick};
 
 /// The room around the screen.
@@ -65,6 +65,7 @@ pub struct TerminalView {
     focused: bool,
     cell: Rc<Cell<(f32, f32)>>,
     rows: Rc<RefCell<RowCache>>,
+    palette: Option<TermPalette>,
     wired: Option<Wired>,
 }
 
@@ -88,8 +89,16 @@ impl TerminalView {
             focused: pane.focused(),
             cell: pane.cell_handle(),
             rows: pane.rows(),
+            palette: None,
             wired: None,
         }
+    }
+
+    /// The app's terminal colours (a terminal theme): its sixteen colours, ground, text, cursor
+    /// and selection replace the built-in look's. `None` (the default) keeps the built-in look.
+    pub fn palette(mut self, palette: Option<TermPalette>) -> Self {
+        self.palette = palette;
+        self
     }
 
     /// The screen's name for assistive technology (default "Terminal").
@@ -150,7 +159,7 @@ impl TerminalView {
     }
 
     pub fn build(self, t: Theme) -> El {
-        let look = TermLook::new(t);
+        let look = TermLook::with_palette(t, self.palette.as_ref());
         self.cell.set((look.cell_w, look.cell_h));
         let snap = &self.snap;
         let rows = self.rows.borrow_mut().rows(snap, &look, self.selection.as_ref());
@@ -199,10 +208,20 @@ fn cursor(key: &str, look: &TermLook, snap: &Snapshot, focused: bool) -> Option<
     let w = if wide { 2.0 * look.cell_w } else { look.cell_w };
     // It changes at once, as the program moves it: no easing between shapes or places.
     let mark = el().key(format!("{key}-cursor")).inert().a11y_hidden().instant_changes().transition(rune::Transition::none());
-    Some(match (snap.cursor.shape, focused) {
-        (CursorShape::Block, true) => mark.absolute(x, y).size(w, look.cell_h).fill(look.cursor.alpha(0.5)),
-        (CursorShape::Block | CursorShape::HollowBlock, _) => mark.absolute(x, y).size(w, look.cell_h).border(1.0, look.cursor.alpha(0.8)),
-        (CursorShape::Bar, _) => mark.absolute(x, y).size(CURSOR_THICKNESS, look.cell_h).fill(look.cursor),
-        (CursorShape::Underline, _) => mark.absolute(x, y + look.cell_h - CURSOR_THICKNESS).size(w, CURSOR_THICKNESS).fill(look.cursor),
+    Some(match (snap.cursor.shape, focused, look.cursor_text) {
+        // A palette's cursor is solid, with the cell's character redrawn on it in its own ink;
+        // concealed text (SGR 8) stays concealed, as the row draws it.
+        (CursorShape::Block, true, Some(ink)) => {
+            let mut glyph = String::new();
+            if let Some(cell) = snap.cell(usize::from(col), usize::from(row)).filter(|c| c.ch != ' ' && !c.flags.contains(CellFlags::HIDDEN)) {
+                cell.push_text(&mut glyph);
+            }
+            let block = mark.absolute(x, y).size(w, look.cell_h).fill(look.cursor);
+            if glyph.is_empty() { block } else { block.child(text(glyph).font(look.style).color(ink).a11y_hidden()) }
+        }
+        (CursorShape::Block, true, None) => mark.absolute(x, y).size(w, look.cell_h).fill(look.cursor.alpha(0.5)),
+        (CursorShape::Block | CursorShape::HollowBlock, ..) => mark.absolute(x, y).size(w, look.cell_h).border(1.0, look.cursor.alpha(0.8)),
+        (CursorShape::Bar, ..) => mark.absolute(x, y).size(CURSOR_THICKNESS, look.cell_h).fill(look.cursor),
+        (CursorShape::Underline, ..) => mark.absolute(x, y + look.cell_h - CURSOR_THICKNESS).size(w, CURSOR_THICKNESS).fill(look.cursor),
     })
 }

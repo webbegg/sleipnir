@@ -32,7 +32,8 @@ settings, toasts, tray and the plugin host.
   camelCase, unknown fields refused; `id` names the app's data folder. Documented in
   `crates/sleipnir-shell/src/lib.rs` ("Creating an app").
 - `AppDef` fields: `config`, `version`, `scenes` (for `--snap`), `bundled` plugins,
-  `features`, `views`, `settings_pages`, `set_locale`, `tray_icon`, `tray_state`.
+  `features`, `views`, `settings_pages`, `set_locale`, `tray_icon`, `tray_state`, `tray_text`,
+  `default_theme`, `register_themes`, `shortcut_defaults`.
 - Every app's tests call `AppDef::check`, `testing::check_scenes(&DEF, &[])` (its start and
   every scene mount, name every control, give no two siblings one key, and come to rest with
   Reduce motion on), `testing::golden::goldens` (in `tests/goldens.rs`, test `goldens_<app>`), and

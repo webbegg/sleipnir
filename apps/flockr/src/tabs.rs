@@ -108,6 +108,7 @@ impl State {
         let id = self.next_pane;
         self.next_pane += 1;
         let mut term = self.spawn(cwd.clone());
+        term.pane.set_option_as_meta(self.option_as_alt);
         term.started_in = cwd;
         (id, term)
     }
@@ -418,6 +419,7 @@ fn start(s: &mut App) -> bool {
         st.tabs.iter().enumerate().flat_map(|(i, tab)| tab.terms.iter().filter(|(_, t)| t.addr.is_none()).map(move |(id, _)| (i, *id))).collect();
     for (i, id) in canned {
         let mut term = st.spawn(None);
+        term.pane.set_option_as_meta(st.option_as_alt);
         let tab = &mut st.tabs[i];
         if let Some(old) = tab.terms.get_mut(&id) {
             term.pane.set_focused(old.pane.focused());

@@ -18,6 +18,8 @@ sleipnir-terminal = { path = "../../crates/sleipnir-terminal" }
 sleipnir-ui = { path = "../../crates/sleipnir-ui" }
 rune.workspace = true
 rune-i18n.workspace = true
+# The tokens of the `flockr` theme, handed to `themes::register` (already a workspace dependency).
+serde_json.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 # The local pane host: only `tty` (PTY, spawn, SIGCHLD) of alacritty_terminal, pinned as

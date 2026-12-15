@@ -35,6 +35,9 @@ pub const BASE: AppDef = AppDef {
     tray_icon: None,
     tray_state: None,
     tray_text: None,
+    default_theme: None,
+    register_themes: None,
+    shortcut_defaults: &[],
 };
 
 fn sample() -> Vec<Plugin> {

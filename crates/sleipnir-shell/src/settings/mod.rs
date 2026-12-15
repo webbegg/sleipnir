@@ -11,7 +11,7 @@
 
 mod apply;
 mod notifications;
-mod pages;
+pub(crate) mod pages;
 pub mod search;
 pub mod shortcuts;
 mod view;

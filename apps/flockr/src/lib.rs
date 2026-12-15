@@ -7,6 +7,7 @@
 //! - one main view, [`terminal`], open at launch: the tab strip and the current tab's panes;
 //! - one feature, [`Flockr`]: the tabs in a kernel slot ([`STATE`]), their keys ([`tabs`]),
 //!   and the [pane host](host) a live run opens;
+//! - the dogfood keys ([`keys`]: copy, paste, select all, clear) and its theme ([`theme`]);
 //! - a settings page of its own, with the Option as Alt switch;
 //! - the `split` and `settings` scenes, and headless tests in `tests/`.
 //!
@@ -17,8 +18,10 @@
 
 #[cfg(unix)]
 pub mod host;
+pub mod keys;
 pub mod panes;
 pub mod tabs;
+pub mod theme;
 mod view;
 
 use rune::{El, Tx};
@@ -90,6 +93,10 @@ pub static DEF: AppDef = AppDef {
     tray_icon: None,
     tray_state: None,
     tray_text: None,
+    default_theme: Some(theme::ID),
+    register_themes: Some(theme::register),
+    // ⌘K clears the terminal (T6), so the palette keeps only ⌘⇧P and the leader's P.
+    shortcut_defaults: &[("palette.open", "mod+shift+p, leader p")],
 };
 
 /// Named starting states for `--snap out.png --scene NAME`. The start (one tab, one pane) is
@@ -125,8 +132,8 @@ pub struct State {
     /// The tab on screen, an index into `tabs`; with no tab (the last one closed the window)
     /// the view is empty until the window shows again.
     pub current: usize,
-    /// The Option key is Alt for the program (applied to keys in a later task; held, not
-    /// persisted, for now).
+    /// The Option key is Alt (Meta) for the program, on every pane ([`set_option_as_alt`]);
+    /// held, not persisted, for now.
     pub option_as_alt: bool,
     /// Where live panes run. Closed until the first tick of a live run opens it
     /// ([`tabs::ingest`]), so nothing spawns under tests, `check_scenes` or `--snap`.
@@ -201,6 +208,10 @@ impl Feature<App> for Flockr {
             command("flockr.resize_right", || t!("command.resize_right"), 41, "mod+ctrl+right", |s, _| tabs::resize(s, Dir::Right)),
             command("flockr.resize_up", || t!("command.resize_up"), 42, "mod+ctrl+up", |s, _| tabs::resize(s, Dir::Up)),
             command("flockr.resize_down", || t!("command.resize_down"), 43, "mod+ctrl+down", |s, _| tabs::resize(s, Dir::Down)),
+            command("flockr.copy", || t!("command.copy"), 20, "mod+c", keys::copy),
+            command("flockr.paste", || t!("command.paste"), 21, "mod+v", keys::paste),
+            command("flockr.select_all", || t!("command.select_all"), 22, "mod+a", keys::select_all),
+            command("flockr.clear", || t!("command.clear"), 23, "mod+k", keys::clear),
         ];
         for entry in commands {
             b.add_command(entry);
@@ -225,13 +236,22 @@ impl Feature<App> for Flockr {
     }
 }
 
+/// Turns Option as Alt on or off, for every pane now and each one opened after.
+pub fn set_option_as_alt(s: &mut App, on: bool) {
+    let st = s.kernel.slots.get_mut(&STATE);
+    st.option_as_alt = on;
+    for term in st.tabs.iter_mut().flat_map(|tab| tab.terms.values_mut()) {
+        term.pane.set_option_as_meta(on);
+    }
+}
+
 /// Settings › Flockr: the Option as Alt switch, drawn with the shell's row builders so search
 /// can reveal it.
 pub fn settings_page(s: &App, p: &Pal, _: &mut Vec<El>) -> El {
     let on = s.kernel.slots.get(&STATE).option_as_alt;
     let flip = widgets::switch(p, "flockr-option-as-alt", on, |s| {
-        let st = s.kernel.slots.get_mut(&STATE);
-        st.option_as_alt = !st.option_as_alt;
+        let on = s.kernel.slots.get(&STATE).option_as_alt;
+        set_option_as_alt(s, !on);
     });
     let row = widgets::setting(p, "flockr-option-as-alt", t!("settings.option_as_alt"), t!("settings.option_as_alt.desc"), flip);
     widgets::page(p, "settings-flockr", t!("settings.title"), t!("settings.desc"), vec![widgets::section(p, "flockr-main", None, vec![row])])

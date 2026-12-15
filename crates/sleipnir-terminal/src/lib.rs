@@ -92,6 +92,7 @@ mod tests;
 #[cfg(test)]
 mod widget_tests;
 
+pub use look::TermPalette;
 pub use pane::{Gesture, LINES_PER_NOTCH, Pane, Phase};
 pub use snapshot::{Cell, CellFlags, CellWidth, Color, Cursor, CursorShape, Modes, Pos, Row, Snapshot};
 pub use source::{Control, Source};

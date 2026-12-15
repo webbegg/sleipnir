@@ -184,6 +184,48 @@ fn terminal_title_and_bell_events() {
     assert_eq!(t.snapshot().title, "two");
 }
 
+/// Clear drops the history and blanks the screen, returns the view to the live screen, and
+/// sends the program exactly a form feed (Ctrl-L) so a shell draws its prompt at the top.
+#[test]
+fn terminal_clear_empties_the_history_and_the_screen_and_sends_a_form_feed() {
+    let (control, _seen, log) = fake();
+    let lines: String = (0..12).map(|i| format!("line {i}\r\n")).collect();
+    let t = Terminal::canned_with_control(format!("{lines}$ ").as_bytes(), 10, 4, Box::new(control));
+    t.command(Command::Scroll(3));
+    let s = t.snapshot();
+    assert!(s.history > 0 && s.display_offset == 3, "set up: {} {}", s.history, s.display_offset);
+    t.command(Command::Clear);
+    let s = t.snapshot();
+    assert_eq!((s.history, s.display_offset), (0, 0));
+    assert!((0..4).all(|r| s.row_text(r).trim().is_empty()), "{:?}", (0..4).map(|r| s.row_text(r)).collect::<Vec<_>>());
+    assert_eq!((s.cursor.col, s.cursor.row), (0, 0), "the cursor is home");
+    assert_eq!(log.lock().unwrap().written, b"\x0c");
+}
+
+/// On a worker terminal too, the form feed goes out once the engine is cleared.
+#[test]
+fn terminal_clear_on_a_worker_terminal() {
+    let r = rig(10, 3);
+    r.output.send(b"one\r\ntwo\r\nthree\r\nfour\r\nfive".to_vec()).unwrap();
+    let until = |f: &dyn Fn(&crate::Snapshot) -> bool| {
+        let end = std::time::Instant::now() + WAIT;
+        while !f(&r.term.snapshot()) && std::time::Instant::now() < end {
+            let _ = r.woke.recv_timeout(Duration::from_millis(20));
+        }
+    };
+    until(&|s| s.history == 2);
+    r.term.command(Command::Clear);
+    until(&|s| s.history == 0);
+    assert_eq!(r.term.snapshot().history, 0);
+    loop {
+        match r.seen.recv_timeout(WAIT).unwrap() {
+            Seen::Write(bytes, _) => break assert_eq!(bytes, b"\x0c"),
+            Seen::Resize(..) => {}
+            Seen::Dropped => panic!("dropped before the form feed"),
+        }
+    }
+}
+
 fn cwd(host: &str, path: &str) -> TermEvent {
     TermEvent::Cwd { host: host.into(), path: path.into() }
 }

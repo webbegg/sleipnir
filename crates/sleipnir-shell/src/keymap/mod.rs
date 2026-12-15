@@ -138,9 +138,28 @@ fn override_for(s: &App, id: &str) -> Option<Shortcut> {
     Shortcut::read(s.settings.keybinds.get(id)?, leader(s)).ok()
 }
 
-/// The shortcut `cmd` ships with, read with the leader now.
+/// The shortcut `cmd` ships with in this app (its own, or the app's in its place), read with the
+/// leader now.
 pub fn default_of(s: &App, cmd: &Cmd) -> Option<Shortcut> {
-    Shortcut::read(cmd.default.as_deref()?, leader(s)).ok()
+    let spec = s.def.shortcut_default(cmd.id).or(cmd.default.as_deref())?;
+    Shortcut::read(spec, leader(s)).ok()
+}
+
+/// Whether `spec` reads as a shortcut with the default leader (`AppDef::check`).
+pub(crate) fn readable(spec: &str) -> bool {
+    DEFAULT_LEADER.parse::<Chord>().is_ok_and(|l| Shortcut::read(spec, l).is_ok())
+}
+
+/// The command other than `id` whose shipped keys in `def`'s app (its own, or the app's in their
+/// place) clash with `spec`, read with the default leader (`AppDef::check`).
+pub(crate) fn default_clash(def: &crate::AppDef, kernel: &sleipnir_kernel::Kernel<App>, id: &str, spec: &str) -> Option<&'static str> {
+    let leader = DEFAULT_LEADER.parse::<Chord>().ok()?;
+    let mine = Shortcut::read(spec, leader).ok()?;
+    kernel.commands.iter().filter(|c| c.id != id).map(|c| c.id).find(|other| {
+        let theirs = def.shortcut_default(other).or_else(|| kernel.commands.get(other).and_then(|c| c.keybind));
+        let theirs = theirs.and_then(|s| Shortcut::read(s, leader).ok()).unwrap_or_default();
+        mine.combos.iter().any(|k| theirs.combos.iter().any(|t| overlaps(k, t)))
+    })
 }
 
 /// The shortcut `cmd` answers to now.

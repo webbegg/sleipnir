@@ -52,6 +52,9 @@ pub static DEF: AppDef = AppDef {
     tray_icon: None,
     tray_state: None,
     tray_text: None,
+    default_theme: None,
+    register_themes: None,
+    shortcut_defaults: &[],
 };
 
 /// The library's sections, as the sidebar groups its pages (`docs/ui-library.md`).
