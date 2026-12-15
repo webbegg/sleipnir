@@ -46,5 +46,16 @@ class PointAt(unittest.TestCase):
             try_template.point_at(f'shell = {{ package = "sleipnir-shell", git = "{URL}", tag = "v1.0.0" }}\n', Path("/repo"))
 
 
+class BundleCommand(unittest.TestCase):
+    def test_the_bundle_goes_inside_the_app_folder_the_script_remakes_not_the_target_dir(self):
+        # CI restores the target dir from a cache, which can bring back a partial
+        # `<target>/bundle/<Name>.app` that bundle-macos refuses to replace.
+        app = Path("/tmp/sleipnir-try-template/sleipnir-demo")
+        cmd = try_template.bundle_command("/usr/bin/python3", app)
+        self.assertEqual(cmd[:4], ["/usr/bin/python3", "scripts/bundle-macos.py", "--profile", "dev"])
+        self.assertIn("--out", cmd)
+        self.assertEqual(Path(cmd[cmd.index("--out") + 1]).parent, app)
+
+
 if __name__ == "__main__":
     unittest.main()

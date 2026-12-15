@@ -56,6 +56,14 @@ def point_at(text, root):
     return "".join(out), count
 
 
+def bundle_command(python, app):
+    """The template's bundler on the debug build, writing into `<app>/bundle`: the
+    app folder is made afresh each run, while the target dir may be restored from
+    CI's cache with a partial `.app` left in `<target>/bundle` that the bundler
+    refuses to replace."""
+    return [python, "scripts/bundle-macos.py", "--profile", "dev", "--out", str(app / "bundle")]
+
+
 def run(cmd, cwd, env=None):
     print("==> " + " ".join(cmd), flush=True)
     status = subprocess.run(cmd, cwd=cwd, env=env).returncode
@@ -111,7 +119,7 @@ def main(argv):
     run(["cargo", "test"], app, env)
     # The template's bundler, on the debug build `cargo test` made.
     if sys.platform == "darwin":
-        run([sys.executable, "scripts/bundle-macos.py", "--profile", "dev"], app, env)
+        run(bundle_command(sys.executable, app), app, env)
     print("try-template: ok")
     return 0
 
