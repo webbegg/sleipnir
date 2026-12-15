@@ -87,7 +87,7 @@ open it once, close the dialog, then **System Settings â€º Privacy & Security â€
 In a repo of your own, start from the template (it builds on a release tag):
 
 ```sh
-cargo generate --git https://github.com/webbegg/sleipnir --branch main templates/app
+cargo generate --git https://github.com/webbegg/sleipnir --tag v0.3.0 templates/app
 ```
 
 [`docs/use-sleipnir.md`](docs/use-sleipnir.md) says what it sets up, and how to add Sleipnir to

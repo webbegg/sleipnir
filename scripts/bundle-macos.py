@@ -163,11 +163,22 @@ def host_arch():
     return "arm64" if platform.machine() in ("arm64", "aarch64") else platform.machine()
 
 
+def holds_no_file(folder):
+    """Whether `folder` is folders only, all the way down (no file, no link)."""
+    for root, dirs, files in os.walk(str(folder), followlinks=False):
+        if files or any(os.path.islink(os.path.join(root, d)) for d in dirs):
+            return False
+    return True
+
+
 def assemble(out, name, exe, plist):
     """Writes `<out>/<name>.app` around `exe`, replacing only the same app (its
-    bundle identifier), as an earlier run wrote."""
+    bundle identifier), as an earlier run wrote, or an empty skeleton of one (a
+    CI cache's cleanup of the target dir leaves its folders)."""
     app = out / (name + ".app")
     info = app / "Contents" / "Info.plist"
+    if app.is_dir() and not app.is_symlink() and holds_no_file(app):
+        shutil.rmtree(app)
     if app.is_symlink() or (app.exists() and not info.is_file()):
         fail("%s is in the way and isn't an app bundle; move it" % app)
     if app.exists():
