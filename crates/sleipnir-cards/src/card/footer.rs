@@ -96,7 +96,8 @@ pub fn facts_band(cx_t: sleipnir_ui::foundations::Theme, key: &str, strip: El) -
         .w_full()
         .px(PAD)
         .py(SPACE.md)
-        .border_sides([0.0, cx_t.hair, 0.0, 0.0], cx_t.border_muted())
+        // [top, right, bottom, left]: a rule over the band.
+        .border_sides([cx_t.hair, 0.0, 0.0, 0.0], cx_t.border_muted())
         .border_layout()
         .child(strip)
 }

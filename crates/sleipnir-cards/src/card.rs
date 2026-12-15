@@ -175,7 +175,8 @@ fn past_strip(t: Theme, key: &str, at: &str) -> El {
         .gap(SPACE.sm)
         .center_y()
         .fill(t.k.c.layer_02)
-        .border_sides([0.0, 0.0, 0.0, t.hair], t.border_muted())
+        // Rune's sides are [top, right, bottom, left]: a rule under the strip.
+        .border_sides([0.0, 0.0, t.hair, 0.0], t.border_muted())
         .border_layout()
         .child(t.typeset(TextRole::Group, t!("cards.past")).key(format!("{key}-past-label")).color(t.muted()))
         .child(t.typeset(TextRole::Meta, at).key(format!("{key}-past-at")).truncate().shrink())

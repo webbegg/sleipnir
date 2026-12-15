@@ -66,7 +66,8 @@ fn details<S: 'static>(cx: &Ctx<S>, id: &str, summary: &str, blocks: &[Inner]) -
             .w_full()
             .gap(SPACE.md)
             .pl(SPACE.md)
-            .border_sides([t.hair * 2.0, 0.0, 0.0, 0.0], t.border_muted())
+            // [top, right, bottom, left]: a rule down the folded body's leading side.
+            .border_sides([0.0, 0.0, 0.0, t.hair * 2.0], t.border_muted())
             .border_layout();
         for (i, inner) in blocks.iter().enumerate() {
             body = body.child(match inner {
