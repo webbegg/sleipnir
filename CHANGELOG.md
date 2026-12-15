@@ -27,7 +27,9 @@ anything; [ROADMAP.md](ROADMAP.md) says what each version brings.
   split panes (⌘T, ⌘D, ⌘⇧D, ⌘W, ⌘1–9, ⌘[ ⌘], ⌘⌥ and ⌘⌃ with an arrow), a tab strip
   titled by each shell, and new panes starting in the shell's folder (zsh is set up for it).
   Its own theme, Flockr (Zen Ink dark, GitHub Light Default light), with the chrome derived
-  from the terminal theme as ZenTerm does, and the terminal painted from the same file.
+  from the terminal theme as ZenTerm does, and the terminal painted from the same file. The
+  dogfood keys: ⌘C, ⌘V, ⌘A and ⌘K (clear) on the focused pane, each in the palette, and the
+  Option as Alt switch applied to every pane.
 - **`sleipnir-terminal`**: `TermEvent::Cwd { host, path }`, the folder a shell reports with
   OSC 7, read across output chunks and ended by BEL or `ESC \`. `TermEvent` is now
   `#[non_exhaustive]`: a `match` on it needs a `_` arm.

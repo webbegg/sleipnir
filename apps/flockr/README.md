@@ -17,15 +17,19 @@ Phase 1, dogfood v0, in progress. Flockr runs your login shell in tabs and split
 | ⌘[ / ⌘] | Previous / next tab |
 | ⌘⌥ + arrow | Focus the pane in that direction |
 | ⌘⌃ + arrow | Move the nearest divider |
+| ⌘C / ⌘V | Copy the selection / paste (bracketed when the program asks) |
+| ⌘A | Select the whole text, scrollback included |
+| ⌘K | Clear: the scrollback and screen go, and the shell redraws its prompt |
+| ⌘⇧P | The palette, where every action is with its shortcut |
+| ⌘= / ⌘- / ⌘0 | Font size (the shell's zoom); the font is Settings › Appearance › Code font |
 
 A pane closes when its shell exits. New panes and tabs start in the focused shell's folder,
 which it reports with OSC 7 (a folder named for another machine, as over `ssh`, is ignored); for zsh Flockr adds that itself (below).
 
 It opens in its own theme, Flockr: Zen Ink in dark and GitHub Light Default in light, with
 the window's colours derived from the terminal's as ZenTerm derives them. Picking another theme
-in Settings › Appearance gives the terminal its built-in colours. The palette opens with ⌘⇧P
-(⌘K is left for clearing the terminal). The dogfood keys (copy, paste, select all, ⌘K) and the
-Option as Alt switch's effect come next.
+in Settings › Appearance gives the terminal its built-in colours. Option is Alt (Meta) for the
+program unless Settings › Flockr turns it off, so Option+B is a word back in a shell.
 
 ### zsh
 
@@ -52,6 +56,7 @@ real data folder.
 | `src/lib.rs` | `DEF`, the `Flockr` feature, its `STATE` slot and commands, the settings page and the `split` and `settings` scenes |
 | `src/panes.rs` | A tab's pane tree, pure: split, close, rectangles, the neighbour in a direction, resize |
 | `src/tabs.rs` | Tabs and their terminals, the key handlers, and the systems that open the host and take titles, folders and exits in |
+| `src/keys.rs` | Copy, paste, select all and clear on the focused pane, as palette commands |
 | `src/view.rs` | The terminal view: the tab strip (two tabs or more) over the current tab's pane tree |
 | `src/theme/` | The `flockr` theme: the Ghostty theme parser, the port of ZenTerm's chrome deriver, its tokens and the terminal's palette |
 | `themes/` | Zen Ink and GitHub Light Default, as Ghostty theme files (MIT, credited in `NOTICE`) |
@@ -64,7 +69,8 @@ real data folder.
 dark and light (`goldens_flockr`), and `tests/snap.rs` checks that `--snap` writes nothing.
 `tests/host.rs` runs `/bin/sh` programs on real PTYs through the host (`scripts/check flockr_host`),
 and `tests/zsh.rs` a login zsh through the integration with a fake home (`scripts/check osc7`).
-`tests/theme.rs` covers the parser, the deriver and the theme (`scripts/check flockr_theme`).
+`tests/keys.rs` covers the dogfood keys on a canned pane that records what the program is
+sent (`scripts/check flockr_keys`). `tests/theme.rs` covers the parser, the deriver and the theme (`scripts/check flockr_theme`).
 `tests/panes.rs` covers the pane tree and `tests/tabs.rs` the keys on canned panes
 (`scripts/check flockr_panes`).
 `tests/bench.rs` is the engine's throughput gate, ignored by default: 64 MiB of mixed ANSI output
