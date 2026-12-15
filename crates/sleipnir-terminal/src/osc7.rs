@@ -1,6 +1,6 @@
 //! OSC 7, the shell's current folder (`ESC ] 7 ; file://host/path BEL` or `… ESC \`), which
 //! the VT engine leaves unhandled: a small scanner beside it that sees the same bytes, keeps
-//! its place across chunks, and gives the path, percent-decoded.
+//! its place across chunks, and gives the host it names and the path, percent-decoded.
 
 /// The longest OSC the scanner keeps; a longer one is skipped to its end.
 const MAX_OSC: usize = 4096;
@@ -33,10 +33,10 @@ impl Default for Osc7 {
 
 impl Osc7 {
     /// Scans `bytes`, calling `found` with the index just past each complete OSC 7 and the
-    /// folder it names.
-    pub(crate) fn feed(&mut self, bytes: &[u8], mut found: impl FnMut(usize, String)) {
+    /// [`Folder`] it names.
+    pub(crate) fn feed(&mut self, bytes: &[u8], mut found: impl FnMut(usize, Folder)) {
         for (i, &b) in bytes.iter().enumerate() {
-            let mut found = |path: String| found(i + 1, path);
+            let mut found = |folder: Folder| found(i + 1, folder);
             match (self.state, b) {
                 (State::Ground, 0x1b) => self.state = State::Esc,
                 (State::Ground, _) => {}
@@ -71,7 +71,7 @@ impl Osc7 {
         }
     }
 
-    fn end(&mut self, found: &mut impl FnMut(String)) {
+    fn end(&mut self, found: &mut impl FnMut(Folder)) {
         self.state = State::Ground;
         if !self.overflow
             && let Some(uri) = self.buf.strip_prefix(b"7;")
@@ -83,11 +83,19 @@ impl Osc7 {
     }
 }
 
-/// The path of a `file://host/path` URI, percent-decoded; none for another scheme, a
+/// A folder an OSC 7 named: the host as written (empty for `file:///path`) and the path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Folder {
+    pub(crate) host: String,
+    pub(crate) path: String,
+}
+
+/// The host and path of a `file://host/path` URI, the path percent-decoded; none for another scheme, a
 /// relative path, or bytes that aren't UTF-8.
-fn folder(uri: &[u8]) -> Option<String> {
+fn folder(uri: &[u8]) -> Option<Folder> {
     let rest = uri.strip_prefix(b"file://")?;
-    let path = &rest[rest.iter().position(|&b| b == b'/')?..];
+    let (host, path) = rest.split_at(rest.iter().position(|&b| b == b'/')?);
+    let host = std::str::from_utf8(host).ok().filter(|h| !h.chars().any(char::is_control))?.to_owned();
     let mut out = Vec::with_capacity(path.len());
     let mut i = 0;
     while i < path.len() {
@@ -104,7 +112,7 @@ fn folder(uri: &[u8]) -> Option<String> {
         }
     }
     let path = String::from_utf8(out).ok()?;
-    (!path.chars().any(char::is_control)).then_some(path)
+    (!path.chars().any(char::is_control)).then_some(Folder { host, path })
 }
 
 #[cfg(test)]
@@ -115,7 +123,7 @@ mod tests {
         let mut osc = Osc7::default();
         let mut seen = Vec::new();
         for chunk in chunks {
-            osc.feed(chunk, |_, p| seen.push(p));
+            osc.feed(chunk, |_, f| seen.push(f.path));
         }
         seen
     }
@@ -125,6 +133,13 @@ mod tests {
         assert_eq!(scan(&[b"a\x1b]7;file://mac/Users/me\x07b"]), ["/Users/me"]);
         assert_eq!(scan(&[b"\x1b]7;file://mac/tmp/x\x1b\\"]), ["/tmp/x"]);
         assert_eq!(scan(&[b"\x1b]7;file:///no/host\x07"]), ["/no/host"]);
+    }
+
+    #[test]
+    fn osc7_keeps_the_host() {
+        let mut seen = Vec::new();
+        Osc7::default().feed(b"\x1b]7;file://box.local/a\x07\x1b]7;file:///b\x07", |_, f| seen.push((f.host, f.path)));
+        assert_eq!(seen, [("box.local".to_owned(), "/a".to_owned()), (String::new(), "/b".to_owned())]);
     }
 
     #[test]

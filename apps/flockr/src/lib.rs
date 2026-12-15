@@ -215,10 +215,9 @@ impl Feature<App> for Flockr {
         b.schedule(stage::INGEST, "flockr.ingest", |s: &mut App, _: f64, tx: &mut Tx| tabs::ingest(s, tx));
         b.schedule(stage::DERIVE, "flockr.focus", |s: &mut App, _: f64, _: &mut Tx| tabs::follow_focus(s));
         b.add_setup("flockr.waker", |s: &mut App, waker| s.kernel.slots.get_mut(&STATE).waker = Some(waker));
-        // Closing the main window or quitting ends every terminal's group, at most 3 s; a
-        // second run, with nothing left, returns at once.
-        #[cfg(unix)]
-        b.add_close("flockr.host", |s: &mut App| s.kernel.slots.get_mut(&STATE).host.close_all());
+        // Closing the main window or quitting ends every terminal's group, at most 3 s, and
+        // forgets the tabs; a second run, with nothing left, returns at once.
+        b.add_close("flockr.host", |s: &mut App| s.kernel.slots.get_mut(&STATE).end_all());
     }
 }
 

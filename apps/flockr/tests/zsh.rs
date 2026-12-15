@@ -22,10 +22,15 @@ fn fresh(name: &str) -> PathBuf {
     dir
 }
 
-/// Writes the four startup files into `dir`, each saying it ran.
+/// Writes the four startup files into `dir`, each saying it ran; `.zshrc` sets `HISTFILE` the
+/// way most do, from `ZDOTDIR` as it is by then.
 fn startup_files(dir: &Path) {
     for file in ["zshenv", "zprofile", "zshrc", "zlogin"] {
-        std::fs::write(dir.join(format!(".{file}")), format!("print -r -- ran:{file}\n")).unwrap();
+        let mut body = format!("print -r -- ran:{file}\n");
+        if file == "zshrc" {
+            body.push_str("HISTFILE=${ZDOTDIR:-$HOME}/.zsh_history\n");
+        }
+        std::fs::write(dir.join(format!(".{file}")), body).unwrap();
     }
 }
 
@@ -62,6 +67,20 @@ fn session(home: &Path, user_zdotdir: Option<&Path>, script: &str, done: impl Fn
     String::from_utf8_lossy(&seen).into_owned()
 }
 
+/// A stale wrapper (an older Flockr's) is replaced whole, leaving nothing else beside it.
+#[test]
+fn flockr_host_zsh_install_replaces_a_stale_wrapper() {
+    let app = fresh("install");
+    let dir = app.join("shell").join("zsh");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(".zshenv"), "# old\n").unwrap();
+    assert_eq!(zsh::install(&app).unwrap(), dir);
+    assert_eq!(std::fs::read_to_string(dir.join(".zshenv")).unwrap(), zsh::ZSHENV);
+    let names: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(names, [".zshenv"]);
+    let _ = std::fs::remove_dir_all(&app);
+}
+
 fn osc7(path: &str) -> String {
     format!("\x1b]7;file://{}{path}\x07", hostname())
 }
@@ -82,17 +101,19 @@ fn flockr_host_zsh_osc7_without_a_user_zdotdir() {
     let home = fresh("plain");
     startup_files(&home);
     std::fs::create_dir(home.join("a b")).unwrap();
-    let out = session(&home, None, "cd /tmp\rcd ~/'a b'\rprint -r -- \"Z=[$ZDOTDIR] H=[$HISTFILE] F=[${FLOCKR_USER_ZDOTDIR-unset}]\"\r", |o| {
-        o.contains("F=[unset]")
-    });
+    std::fs::create_dir(home.join("café")).unwrap();
+    let out =
+        session(&home, None, "cd /tmp\rcd ~/'a b'\rcd ~/café\rprint -r -- \"Z=[$ZDOTDIR] H=[$HISTFILE] F=[${FLOCKR_USER_ZDOTDIR-unset}]\"\r", |o| {
+            o.contains("F=[unset]")
+        });
     assert!(out.contains(&osc7("/tmp")), "{out:?}");
     assert!(out.contains(&osc7(&format!("{}/a%20b", home.display()))), "{out:?}");
+    assert!(out.contains(&osc7(&format!("{}/caf%C3%A9", home.display()))), "non-ASCII is percent-encoded byte by byte: {out:?}");
     for file in ["zshenv", "zprofile", "zshrc", "zlogin"] {
         assert!(out.contains(&format!("ran:{file}")), "{file}: {out:?}");
     }
     assert!(out.contains("Z=[] "), "ZDOTDIR is unset: {out:?}");
-    let history = format!("H=[{}/.zsh_history]", home.display());
-    assert!(out.contains(&history) || out.contains("H=[]"), "HISTFILE is the user's: {out:?}");
+    assert!(out.contains(&format!("H=[{}/.zsh_history]", home.display())), "HISTFILE is the user's: {out:?}");
     let _ = std::fs::remove_dir_all(&home);
 }
 
@@ -113,7 +134,6 @@ fn flockr_host_zsh_osc7_with_a_user_zdotdir() {
         assert!(out.contains(&format!("ran:{file}")), "{file}: {out:?}");
     }
     assert!(out.contains(&format!("Z=[{}]", zdotdir.display())), "{out:?}");
-    let history = format!("H=[{}/.zsh_history]", zdotdir.display());
-    assert!(out.contains(&history) || out.contains("H=[]"), "HISTFILE is the user's: {out:?}");
+    assert!(out.contains(&format!("H=[{}/.zsh_history]", zdotdir.display())), "HISTFILE is the user's: {out:?}");
     let _ = std::fs::remove_dir_all(&home);
 }

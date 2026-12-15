@@ -19,7 +19,7 @@ Phase 1, dogfood v0, in progress. Flockr runs your login shell in tabs and split
 | ⌘⌃ + arrow | Move the nearest divider |
 
 A pane closes when its shell exits. New panes and tabs start in the focused shell's folder,
-which it reports with OSC 7; for zsh Flockr adds that itself (below). The Zen Ink theme, the
+which it reports with OSC 7 (a folder named for another machine, as over `ssh`, is ignored); for zsh Flockr adds that itself (below). The Zen Ink theme, the
 palette's keys and the Option as Alt switch's effect come next.
 
 ### zsh

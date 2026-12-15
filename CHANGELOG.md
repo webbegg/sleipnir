@@ -26,8 +26,9 @@ anything; [ROADMAP.md](ROADMAP.md) says what each version brings.
   one's process group on close and quit (at most 3 s). Now usable: your login shell in tabs and
   split panes (⌘T, ⌘D, ⌘⇧D, ⌘W, ⌘1–9, ⌘[ ⌘], ⌘⌥ and ⌘⌃ with an arrow), a tab strip
   titled by each shell, and new panes starting in the shell's folder (zsh is set up for it).
-- **`sleipnir-terminal`**: `TermEvent::Cwd`, the folder a shell reports with OSC 7, read across
-  output chunks and ended by BEL or `ESC \`.
+- **`sleipnir-terminal`**: `TermEvent::Cwd { host, path }`, the folder a shell reports with
+  OSC 7, read across output chunks and ended by BEL or `ESC \`. `TermEvent` is now
+  `#[non_exhaustive]`: a `match` on it needs a `_` arm.
 
 ## [0.1.0] - 2026-12-14
 

@@ -156,7 +156,7 @@ fn flockr_panes_tabs_the_strip_shows_each_tabs_title() {
 #[test]
 fn flockr_panes_tabs_osc7_split_starts_in_the_reported_folder() {
     let mut rt = flockr();
-    st_mut(&mut rt).tabs[0].terms.insert(0, Term::canned(b"\x1b]7;file://mac/tmp/my%20work\x07"));
+    st_mut(&mut rt).tabs[0].terms.insert(0, Term::canned(b"\x1b]7;file://localhost/tmp/my%20work\x07"));
     rt.frame(1.0);
     press(&mut rt, Key::Command('d'), primary());
     let started = |rt: &Runtime<App>, tab: usize, id: u32| st(rt).tabs[tab].terms[&id].started_in.clone();
@@ -168,6 +168,77 @@ fn flockr_panes_tabs_osc7_split_starts_in_the_reported_folder() {
     press(&mut rt, Key::Left, alt());
     press(&mut rt, Key::Command('t'), primary());
     assert_eq!(started(&rt, 2, 3), Some("/tmp/my work".into()), "a new tab starts in the focused pane's folder");
+}
+
+/// A folder another machine reported (an `ssh` session's shell, or a file printed) is not a
+/// local one: the split starts at home. No host, or this machine's name, is local.
+#[test]
+fn flockr_panes_tabs_osc7_from_another_host_is_ignored() {
+    let mut rt = flockr();
+    st_mut(&mut rt).tabs[0].terms.insert(0, Term::canned(b"\x1b]7;file://far-away-box/tmp\x07"));
+    rt.frame(1.0);
+    press(&mut rt, Key::Command('d'), primary());
+    assert_eq!(st(&rt).tabs[0].terms[&1].started_in, None);
+    let here = sleipnir_flockr::tabs::local_host();
+    assert!(!here.is_empty());
+    for host in [String::new(), here] {
+        let bytes = format!("\x1b]7;file://{host}/tmp\x07");
+        st_mut(&mut rt).tabs[0].terms.insert(1, Term::canned(bytes.as_bytes()));
+        rt.frame(1.0);
+        press(&mut rt, Key::Command('d'), primary());
+        let tab = st(&rt).tab().unwrap();
+        assert_eq!(tab.terms[&tab.focus].started_in, Some("/tmp".into()), "host {host:?}");
+        press(&mut rt, Key::Left, alt());
+    }
+}
+
+/// A background tab closing (its shell exited) leaves the keyboard where it was: on the
+/// palette here, not pulled back to the current tab's pane.
+#[cfg(unix)]
+#[test]
+fn flockr_panes_tabs_a_background_tab_closing_keeps_the_focus() {
+    use sleipnir_flockr::host::TerminalAddress;
+    let mut rt = flockr();
+    press(&mut rt, Key::Command('t'), primary());
+    st_mut(&mut rt).tabs[0].terms.get_mut(&0).unwrap().addr = Some(TerminalAddress::new("local/fake0"));
+    press(&mut rt, Key::Command('p'), shift());
+    rt.frame(1.0);
+    let focused = |rt: &Runtime<App>| rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key);
+    let before = focused(&rt);
+    assert!(before.as_deref().is_some_and(|k| !k.starts_with("flockr-pane")), "the palette has the keyboard: {before:?}");
+    st(&rt).host.report_exit(TerminalAddress::new("local/fake0"));
+    for t in 2..6 {
+        rt.frame(t as f64);
+    }
+    assert_eq!(st(&rt).tabs.len(), 1);
+    assert_eq!(focused(&rt), before);
+}
+
+/// Closing the main window (its close hook) ends every terminal and forgets the tabs, so a
+/// window opened again starts with a fresh tab rather than panes whose shells are gone.
+#[test]
+fn flockr_panes_tabs_closing_the_window_forgets_its_tabs() {
+    let mut rt = flockr();
+    press(&mut rt, Key::Command('d'), primary());
+    press(&mut rt, Key::Command('t'), primary());
+    rt.update(sleipnir_shell::windows::on_close_main);
+    assert!(st(&rt).tabs.is_empty());
+}
+
+/// With no tabs left (the window closing), the tab keys do nothing, and panic nowhere.
+#[test]
+fn flockr_panes_tabs_keys_with_no_tabs_do_nothing() {
+    let mut rt = flockr();
+    press(&mut rt, Key::Command('w'), primary());
+    assert!(st(&rt).tabs.is_empty());
+    for (key, mods) in [('9', primary()), ('1', primary()), (']', primary()), ('[', primary()), ('d', primary()), ('d', shift()), ('w', primary())] {
+        press(&mut rt, Key::Command(key), mods);
+    }
+    for key in [Key::Left, Key::Right] {
+        press(&mut rt, key.clone(), alt());
+        press(&mut rt, key, ctrl());
+    }
+    assert!(st(&rt).tabs.is_empty());
 }
 
 /// The host saying a program exited (a fake host: it spawns nothing) closes its pane,

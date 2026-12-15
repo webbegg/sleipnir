@@ -16,13 +16,19 @@ pub fn is_zsh(shell: &str) -> bool {
 }
 
 /// Writes the wrapper into `<app_dir>/shell/zsh/.zshenv` (when it differs) and returns that
-/// folder, the `ZDOTDIR` to start zsh with.
+/// folder, the `ZDOTDIR` to start zsh with. The file is replaced whole (written beside it,
+/// then renamed), so a zsh starting meanwhile, in this run or another, reads the old wrapper
+/// or the new one, never half of one.
 pub fn install(app_dir: &Path) -> io::Result<PathBuf> {
     let dir = app_dir.join("shell").join("zsh");
     let file = dir.join(".zshenv");
     if std::fs::read_to_string(&file).ok().as_deref() != Some(ZSHENV) {
         std::fs::create_dir_all(&dir)?;
-        std::fs::write(&file, ZSHENV)?;
+        let part = dir.join(format!(".zshenv.{}.part", std::process::id()));
+        std::fs::write(&part, ZSHENV)?;
+        std::fs::rename(&part, &file).inspect_err(|_| {
+            let _ = std::fs::remove_file(&part);
+        })?;
     }
     Ok(dir)
 }

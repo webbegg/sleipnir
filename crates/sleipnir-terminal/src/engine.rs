@@ -102,12 +102,12 @@ impl Core {
     /// Parses `bytes`; a folder (OSC 7) is queued in order with the engine's events.
     pub(crate) fn feed(&mut self, bytes: &[u8]) {
         let mut folders = Vec::new();
-        self.osc7.feed(bytes, |end, path| folders.push((end, path)));
+        self.osc7.feed(bytes, |end, folder| folders.push((end, folder)));
         let mut at = 0;
-        for (end, path) in folders {
+        for (end, folder) in folders {
             self.parser.advance(&mut self.term, &bytes[at..end]);
             at = end;
-            self.pending.lock().unwrap_or_else(PoisonError::into_inner).events.push(TermEvent::Cwd(path.into()));
+            self.pending.lock().unwrap_or_else(PoisonError::into_inner).events.push(TermEvent::Cwd { host: folder.host, path: folder.path.into() });
         }
         self.parser.advance(&mut self.term, &bytes[at..]);
     }

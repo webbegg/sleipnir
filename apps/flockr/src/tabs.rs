@@ -81,6 +81,21 @@ impl Tab {
     }
 }
 
+/// This machine's name, as zsh's `$HOST` gives it (both read `uname`'s node name).
+pub fn local_host() -> String {
+    #[cfg(unix)]
+    return rustix::system::uname().nodename().to_string_lossy().into_owned();
+    #[cfg(not(unix))]
+    String::new()
+}
+
+/// Whether an OSC 7 host names this machine: none, `localhost`, or its own name. Any program
+/// can print an OSC 7 (a shell over `ssh` does), and a folder on another machine is not one
+/// to start a local shell in.
+fn is_local(host: &str) -> bool {
+    host.is_empty() || host.eq_ignore_ascii_case("localhost") || host.eq_ignore_ascii_case(&local_host())
+}
+
 /// The focus stop of pane `id`'s view.
 pub fn screen_key(id: PaneId) -> String {
     format!("flockr-pane-{id}-screen")
@@ -152,6 +167,15 @@ impl State {
         }
     }
 
+    /// The main window closed: every terminal's group ends (at most 3 s) and the tabs go, so a
+    /// window opened again starts with a fresh tab, not panes whose shells are gone.
+    pub fn end_all(&mut self) {
+        #[cfg(unix)]
+        self.host.close_all();
+        self.tabs.clear();
+        self.current = 0;
+    }
+
     /// Closes pane `id` of tab `tab`: its parent collapses; the tab's last pane closes the tab.
     /// Returns whether no tab is left.
     fn close_pane_at(&mut self, tab: usize, id: PaneId, tx: Option<&mut Tx>) -> bool {
@@ -166,10 +190,12 @@ impl State {
             }
             Closed::Last => {
                 self.tabs.remove(tab);
+                // Only the tab on screen closing moves the keyboard (to the one shown now).
+                let was_current = tab == self.current;
                 if self.current > tab || self.current >= self.tabs.len() {
                     self.current = self.current.saturating_sub(1);
                 }
-                if let (Some(t), Some(tx)) = (self.tabs.get(self.current), tx) {
+                if let (true, Some(t), Some(tx)) = (was_current, self.tabs.get(self.current), tx) {
                     tx.focus_when_shown(screen_key(t.focus), false);
                 }
             }
@@ -335,7 +361,7 @@ pub fn ingest(s: &mut App, tx: &mut Tx) -> bool {
                         term.title = (!title.is_empty()).then_some(title);
                         changed = true;
                     }
-                    TermEvent::Cwd(path) => term.cwd = Some(path),
+                    TermEvent::Cwd { host, path } if is_local(&host) => term.cwd = Some(path),
                     _ => {}
                 }
             }
