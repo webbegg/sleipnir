@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 sleipnir-kernel = { path = "../../crates/sleipnir-kernel" }
+sleipnir-settings = { path = "../../crates/sleipnir-settings" }
 sleipnir-shell = { path = "../../crates/sleipnir-shell" }
 sleipnir-terminal = { path = "../../crates/sleipnir-terminal" }
 sleipnir-ui = { path = "../../crates/sleipnir-ui" }
@@ -20,10 +21,11 @@ rune-i18n.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 # The local pane host: only `tty` (PTY, spawn, SIGCHLD) of alacritty_terminal, pinned as
-# sleipnir-terminal pins it, and rustix's safe `poll` on the master and group signals. Both
-# already in Cargo.lock.
+# sleipnir-terminal pins it, and rustix's safe `poll` on the master, group signals, and
+# `uname` (this machine's name, to tell a local OSC 7 from a remote one). Both already in
+# Cargo.lock.
 alacritty_terminal = { version = "=0.26.0", default-features = false }
-rustix = { version = "1.1.6", features = ["event", "process"] }
+rustix = { version = "1.1.6", features = ["event", "process", "system"] }
 
 [build-dependencies]
 rune-i18n = { workspace = true, features = ["codegen"] }

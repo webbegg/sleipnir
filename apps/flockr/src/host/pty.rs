@@ -63,11 +63,13 @@ fn size(cols: u16, rows: u16) -> WindowSize {
 fn program(req: &RunRequest) -> Shell {
     match req.argv.split_first() {
         Some((program, args)) => Shell::new(program.clone(), args.to_vec()),
-        None => {
-            let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/zsh".to_owned());
-            Shell::new(shell, vec!["-l".to_owned()])
-        }
+        None => Shell::new(login_shell(), vec!["-l".to_owned()]),
     }
+}
+
+/// The user's login shell: `$SHELL`, else `/bin/zsh`.
+pub(crate) fn login_shell() -> String {
+    std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/zsh".to_owned())
 }
 
 /// Spawns `req` on a new PTY.

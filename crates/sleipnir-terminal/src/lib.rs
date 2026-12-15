@@ -74,6 +74,7 @@
 mod engine;
 pub mod input;
 pub mod look;
+mod osc7;
 mod pane;
 mod rows;
 pub mod scrollbar;

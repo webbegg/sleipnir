@@ -39,11 +39,16 @@ const MAX_TITLE: usize = 256;
 
 /// What the terminal tells the UI besides its picture. Fetched with [`Terminal::take_events`].
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TermEvent {
     /// The program set the title (OSC 0 / 2); an empty string resets it.
     Title(String),
     /// The program rang the bell (BEL).
     Bell,
+    /// The shell's current folder (OSC 7, `file://host/path`): the host as written (empty for
+    /// none; any program can print one, so whether it is this machine is the app's call) and
+    /// the path, percent-decoded.
+    Cwd { host: String, path: std::path::PathBuf },
     /// The source's output ended: the program is gone.
     Exited,
 }
@@ -181,6 +186,10 @@ fn push_event(events: &mut Vec<TermEvent>, event: TermEvent) {
     match (events.last_mut(), &event) {
         (Some(TermEvent::Title(last)), TermEvent::Title(title)) => {
             last.clone_from(title);
+            return;
+        }
+        (Some(last @ TermEvent::Cwd { .. }), TermEvent::Cwd { .. }) => {
+            last.clone_from(&event);
             return;
         }
         (Some(TermEvent::Bell), TermEvent::Bell) => return,

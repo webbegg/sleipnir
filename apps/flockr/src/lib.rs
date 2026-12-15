@@ -4,27 +4,33 @@
 //!
 //! Phase 1, dogfood v0 (the plan is outside the repo, `tasks/flockr.md`):
 //!
-//! - one main view, [`terminal`], open at launch: the current tab's panes side by side;
-//! - one feature, [`Flockr`]: the tabs in a kernel slot ([`STATE`]) and the New Tab command;
+//! - one main view, [`terminal`], open at launch: the tab strip and the current tab's panes;
+//! - one feature, [`Flockr`]: the tabs in a kernel slot ([`STATE`]), their keys ([`tabs`]),
+//!   and the [pane host](host) a live run opens;
 //! - a settings page of its own, with the Option as Alt switch;
 //! - the `split` and `settings` scenes, and headless tests in `tests/`.
 //!
-//! Every pane is a canned terminal for now: the local pane host (live shells on a PTY) comes
-//! next, behind a gate that keeps tests, scenes and `--snap` from starting a process.
+//! Each pane runs the user's login shell on a PTY in a live run; under tests, `check_scenes`
+//! and `--snap` the host stays closed and every pane is a canned terminal ([`PROMPT`]).
 
 #![forbid(unsafe_code)]
 
 #[cfg(unix)]
 pub mod host;
+pub mod panes;
+pub mod tabs;
 mod view;
 
-use rune::El;
+use rune::{El, Tx};
 use sleipnir_kernel::{CommandEntry, CommandTitle, Feature, KernelBuilder, Slot};
 use sleipnir_shell::settings::{self, Page, widgets};
+use sleipnir_shell::tick::stage;
 use sleipnir_shell::{App, AppDef, Config, Scene, SearchRow, SettingsPage, View, views};
 use sleipnir_terminal::{Pane, Terminal};
 use sleipnir_ui::palette::Pal;
 
+use panes::{Axis, Dir};
+pub use tabs::{Tab, Term};
 pub use view::terminal;
 
 // --- strings ---
@@ -99,13 +105,7 @@ pub const SCENES: &[Scene] = &[
 /// One tab, two panes side by side, the right one focused.
 fn split_scene(s: &mut App) {
     views::open(s, "terminal");
-    let st = s.kernel.slots.get_mut(&STATE);
-    let tab = &mut st.tabs[st.current];
-    tab.panes.push(canned_pane());
-    tab.focus = 1;
-    for (i, pane) in tab.panes.iter_mut().enumerate() {
-        pane.set_focused(i == 1);
-    }
+    s.kernel.slots.get_mut(&STATE).split_focused(Axis::Row, None);
 }
 
 /// What a canned pane shows: a login line and a prompt after `ls`, in colour.
@@ -119,59 +119,61 @@ pub const PROMPT: &str = concat!(
     "\x1b[32m$\x1b[0m ",
 );
 
-/// A terminal with no process: [`PROMPT`], parsed at once.
-pub fn canned_pane() -> Pane {
-    Pane::new(Terminal::canned(PROMPT.as_bytes(), 80, 24))
-}
-
-/// A tab: its panes, side by side for now, and the one with the keyboard.
-pub struct Tab {
-    pub panes: Vec<Pane>,
-    pub focus: usize,
-}
-
-impl Tab {
-    fn new() -> Tab {
-        let mut pane = canned_pane();
-        pane.set_focused(true);
-        Tab { panes: vec![pane], focus: 0 }
-    }
-}
-
 /// Flockr's state, kept in a kernel slot its feature registers.
 pub struct State {
     pub tabs: Vec<Tab>,
-    /// The tab on screen, an index into `tabs`.
+    /// The tab on screen, an index into `tabs`; with no tab (the last one closed the window)
+    /// the view is empty until the window shows again.
     pub current: usize,
     /// The Option key is Alt for the program (applied to keys in a later task; held, not
     /// persisted, for now).
     pub option_as_alt: bool,
-    /// Where live panes run. Closed until the app opens it in a live run (panes, next task),
-    /// so nothing spawns under tests, `check_scenes` or `--snap`.
+    /// Where live panes run. Closed until the first tick of a live run opens it
+    /// ([`tabs::ingest`]), so nothing spawns under tests, `check_scenes` or `--snap`.
     #[cfg(unix)]
     pub host: host::Host,
+    /// What every login shell's environment gets (the zsh integration), set when the host opens.
+    #[cfg(unix)]
+    pub shell_env: Vec<(String, String)>,
+    /// The window's waker, from the setup hook: the live terminals' workers wake the app.
+    pub waker: Option<rune::Waker>,
+    /// The next pane's and the next tab's ids.
+    pub next_pane: panes::PaneId,
+    pub next_tab: u32,
+    /// What the view's handlers get for a pane that is gone (a key racing a close).
+    pub spare: Pane,
+    /// The close hook ended every terminal (the main window closing, or a quit): no pane
+    /// opens until a tick sees the window closed and forgets the tabs ([`tabs::ingest`]).
+    pub ended: bool,
 }
 
 impl Default for State {
     fn default() -> Self {
-        State {
-            tabs: vec![Tab::new()],
+        let mut st = State {
+            tabs: Vec::new(),
             current: 0,
             option_as_alt: true,
             #[cfg(unix)]
             host: host::Host::default(),
-        }
+            #[cfg(unix)]
+            shell_env: Vec::new(),
+            waker: None,
+            next_pane: 0,
+            next_tab: 0,
+            spare: Pane::new(Terminal::canned(b"", 80, 24)),
+            ended: false,
+        };
+        let tab = st.make_tab();
+        st.tabs.push(tab);
+        st
     }
 }
 
 pub static STATE: Slot<State> = Slot::new();
 
-/// Opens a tab after the others and shows it.
-pub fn new_tab(s: &mut App) {
-    let st = s.kernel.slots.get_mut(&STATE);
-    st.tabs.push(Tab::new());
-    st.current = st.tabs.len() - 1;
-    views::open(s, "terminal");
+/// A command over the app's state, keyed `mod+…`, in the palette's View section.
+fn command(id: &'static str, title: fn() -> &'static str, order: u16, keys: &'static str, run: fn(&mut App, &mut Tx)) -> CommandEntry<App> {
+    CommandEntry::new(id, CommandTitle::Fn(title), order, run).keybind(keys).section("view")
 }
 
 /// Flockr's feature: its state and its commands.
@@ -184,15 +186,42 @@ impl Feature<App> for Flockr {
 
     fn register(&self, b: &mut KernelBuilder<App>) {
         b.register_slot(&STATE);
-        b.add_command(
-            CommandEntry::new("flockr.new_tab", CommandTitle::Fn(|| t!("command.new_tab")), 30, |s: &mut App, _| new_tab(s))
-                .keybind("mod+t")
-                .section("view"),
-        );
-        // Closing the main window or quitting ends every terminal's group, at most 3 s; a
-        // second run, with nothing left, returns at once.
-        #[cfg(unix)]
-        b.add_close("flockr.host", |s: &mut App| s.kernel.slots.get_mut(&STATE).host.close_all());
+        let commands = [
+            command("flockr.new_tab", || t!("command.new_tab"), 30, "mod+t", tabs::new_tab),
+            command("flockr.split_right", || t!("command.split_right"), 31, "mod+d", |s, tx| tabs::split(s, Axis::Row, tx)),
+            command("flockr.split_down", || t!("command.split_down"), 32, "mod+shift+d", |s, tx| tabs::split(s, Axis::Column, tx)),
+            command("flockr.close_pane", || t!("command.close_pane"), 33, "mod+w", tabs::close_pane),
+            command("flockr.next_tab", || t!("command.next_tab"), 34, "mod+]", |s, tx| tabs::step_tab(s, 1, tx)),
+            command("flockr.previous_tab", || t!("command.previous_tab"), 35, "mod+[", |s, tx| tabs::step_tab(s, -1, tx)),
+            command("flockr.focus_left", || t!("command.focus_left"), 36, "mod+alt+left", |s, tx| tabs::focus_dir(s, Dir::Left, tx)),
+            command("flockr.focus_right", || t!("command.focus_right"), 37, "mod+alt+right", |s, tx| tabs::focus_dir(s, Dir::Right, tx)),
+            command("flockr.focus_up", || t!("command.focus_up"), 38, "mod+alt+up", |s, tx| tabs::focus_dir(s, Dir::Up, tx)),
+            command("flockr.focus_down", || t!("command.focus_down"), 39, "mod+alt+down", |s, tx| tabs::focus_dir(s, Dir::Down, tx)),
+            command("flockr.resize_left", || t!("command.resize_left"), 40, "mod+ctrl+left", |s, _| tabs::resize(s, Dir::Left)),
+            command("flockr.resize_right", || t!("command.resize_right"), 41, "mod+ctrl+right", |s, _| tabs::resize(s, Dir::Right)),
+            command("flockr.resize_up", || t!("command.resize_up"), 42, "mod+ctrl+up", |s, _| tabs::resize(s, Dir::Up)),
+            command("flockr.resize_down", || t!("command.resize_down"), 43, "mod+ctrl+down", |s, _| tabs::resize(s, Dir::Down)),
+        ];
+        for entry in commands {
+            b.add_command(entry);
+        }
+        // ⌘1–⌘8 show that tab, ⌘9 the last; one hidden command each.
+        macro_rules! select_tab {
+            ($($n:literal => $id:literal, $keys:literal;)*) => {$(
+                b.add_command(command($id, || t!("command.select_tab"), 50 + $n, $keys, |s, tx| tabs::select_tab(s, $n, tx)).hidden());
+            )*};
+        }
+        select_tab! {
+            0 => "flockr.tab_1", "mod+1"; 1 => "flockr.tab_2", "mod+2"; 2 => "flockr.tab_3", "mod+3";
+            3 => "flockr.tab_4", "mod+4"; 4 => "flockr.tab_5", "mod+5"; 5 => "flockr.tab_6", "mod+6";
+            6 => "flockr.tab_7", "mod+7"; 7 => "flockr.tab_8", "mod+8"; 8 => "flockr.tab_last", "mod+9";
+        }
+        b.schedule(stage::INGEST, "flockr.ingest", |s: &mut App, _: f64, tx: &mut Tx| tabs::ingest(s, tx));
+        b.schedule(stage::DERIVE, "flockr.focus", |s: &mut App, _: f64, _: &mut Tx| tabs::follow_focus(s));
+        b.add_setup("flockr.waker", |s: &mut App, waker| s.kernel.slots.get_mut(&STATE).waker = Some(waker));
+        // Closing the main window or quitting ends every terminal's group, at most 3 s, and
+        // forgets the tabs; a second run, with nothing left, returns at once.
+        b.add_close("flockr.host", |s: &mut App| s.kernel.slots.get_mut(&STATE).end_all());
     }
 }
 
