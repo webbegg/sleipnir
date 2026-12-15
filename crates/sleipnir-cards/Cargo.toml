@@ -1,0 +1,16 @@
+[package]
+name = "sleipnir-cards"
+description = "Sleipnir's cards on sleipnir-ui: the Void theme, a typed card document, the response card, the card stack and the fact strip"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sleipnir-ui = { path = "../sleipnir-ui" }
+rune.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

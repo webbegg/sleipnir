@@ -189,6 +189,7 @@ load without asking for approval, and reload whenever you save. See
 | [`sleipnir-ui`](crates/sleipnir-ui) | The design system: themes, tokens and components, from buttons to charts, prose, motion |
 | [`sleipnir-blocks`](crates/sleipnir-blocks) | Whole screens: onboarding, feature store, what's new, dashboard, settings, list and detail |
 | [`sleipnir-chat`](crates/sleipnir-chat) | *Optional.* Chat for agent apps: timeline, replies, tool calls, streaming, composer, permission docks |
+| [`sleipnir-cards`](crates/sleipnir-cards) | *Optional.* Cards for agent apps: the Void theme and a typed card document |
 | [`sleipnir-editor`](crates/sleipnir-editor) | *Optional.* Code: a virtualised view, find, an editor, a diff viewer |
 | [`sleipnir-terminal`](crates/sleipnir-terminal) | *Optional.* A terminal: `alacritty_terminal`'s VT engine and a grid widget |
 | [`sleipnir-settings`](crates/sleipnir-settings) | The settings model, its tolerant JSON form, a debounced file store |

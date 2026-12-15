@@ -15,6 +15,7 @@ settings, toasts, tray and the plugin host.
 | `crates/sleipnir-plugin` | Plugin manifest, folders by tier, the `Life` machine (no VM) |
 | `crates/sleipnir-ui` | Design system: palette, themes, tokens, and components from elements to content, typography and motion |
 | `crates/sleipnir-chat` | Chat on `sleipnir-ui`, an optional crate: the timeline, bubbles and replies, a turn's tail, the composer, tool calls, activity groups, console and file cards, the streaming reveal, mention and command suggestions, the permission and question docks |
+| `crates/sleipnir-cards` | Cards on `sleipnir-ui`, an optional crate: the Void theme and the card document an agent sends (typed blocks, actions, facts), read and checked by `Card::parse` |
 | `crates/sleipnir-editor` | Code on `sleipnir-ui`, an optional crate: a virtualised read-only code view, find and its bar, an editor on rune-kit's `CodeEditor` with a status line |
 | `crates/sleipnir-terminal` | A terminal on `sleipnir-ui`, an optional crate: a VT engine (`alacritty_terminal`'s parser and grid) fed by a `Source`, a worker that batches output, immutable snapshots with a row cache, `Terminal::canned` for scenes, and the grid widget with keys, paste, mouse, selection and a scrollback bar |
 | `crates/sleipnir-blocks` | Page-level blocks on `sleipnir-ui`: onboarding, feature store, what's new, state pages, and app screens (dashboard, settings page, list & detail, preview palette) |
