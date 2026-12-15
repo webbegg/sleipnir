@@ -105,6 +105,9 @@ pub static DEF: AppDef = AppDef {
     tray_icon: None,
     tray_state: None,
     tray_text: None,
+    default_theme: None,
+    register_themes: None,
+    shortcut_defaults: &[],
 };
 
 /// A fixed stderr tail for the "server stopped" scene.

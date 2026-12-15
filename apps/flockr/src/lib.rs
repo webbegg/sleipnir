@@ -90,6 +90,10 @@ pub static DEF: AppDef = AppDef {
     tray_icon: None,
     tray_state: None,
     tray_text: None,
+    default_theme: None,
+    register_themes: None,
+    // ⌘K clears the terminal (T6), so the palette keeps only ⌘⇧P and the leader's P.
+    shortcut_defaults: &[("palette.open", "mod+shift+p, leader p")],
 };
 
 /// Named starting states for `--snap out.png --scene NAME`. The start (one tab, one pane) is

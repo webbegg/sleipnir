@@ -79,6 +79,9 @@ pub static DEF: AppDef = AppDef {
     tray_icon: None,
     tray_state: None,
     tray_text: None,
+    default_theme: None,
+    register_themes: None,
+    shortcut_defaults: &[],
 };
 
 /// Named starting states for `--snap out.png --scene NAME`.

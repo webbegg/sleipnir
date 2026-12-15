@@ -71,7 +71,7 @@ pub fn appearance(s: &App, p: &Pal, layer: &mut Vec<El>) -> El {
         })
         .collect();
     let theme_options: Vec<_> = themes::all().iter().map(|t| (t.id.clone(), t.name.clone())).collect();
-    let theme = s.settings.theme.as_deref().unwrap_or(themes::DEFAULT);
+    let theme = super::apply::theme(s);
     let mut zooms: Vec<f32> = ZOOM_LEVELS.to_vec();
     if !zooms.iter().any(|z| (z - s.zoom()).abs() < 0.001) {
         zooms.push(s.zoom());
@@ -148,8 +148,14 @@ fn zoom_id(z: f32) -> String {
 }
 
 fn pick_theme(s: &mut App, id: &str, _: &mut Tx) {
-    let theme = (id != themes::DEFAULT).then(|| id.to_owned());
+    let theme = stored_theme(s, id);
     s.change_settings(|p| p.theme = theme);
+}
+
+/// What picking theme `id` stores: none for the app's default, so a change of the app's default
+/// reaches the user; any other pick, the shell's default included, as it is.
+pub(crate) fn stored_theme(s: &App, id: &str) -> Option<String> {
+    (id != s.def.theme_default()).then(|| id.to_owned())
 }
 
 fn pick_zoom(s: &mut App, id: &str, _: &mut Tx) {

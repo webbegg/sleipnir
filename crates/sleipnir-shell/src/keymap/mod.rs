@@ -138,9 +138,16 @@ fn override_for(s: &App, id: &str) -> Option<Shortcut> {
     Shortcut::read(s.settings.keybinds.get(id)?, leader(s)).ok()
 }
 
-/// The shortcut `cmd` ships with, read with the leader now.
+/// The shortcut `cmd` ships with in this app (its own, or the app's in its place), read with the
+/// leader now.
 pub fn default_of(s: &App, cmd: &Cmd) -> Option<Shortcut> {
-    Shortcut::read(cmd.default.as_deref()?, leader(s)).ok()
+    let spec = s.def.shortcut_default(cmd.id).or(cmd.default.as_deref())?;
+    Shortcut::read(spec, leader(s)).ok()
+}
+
+/// Whether `spec` reads as a shortcut with the default leader (`AppDef::check`).
+pub(crate) fn readable(spec: &str) -> bool {
+    DEFAULT_LEADER.parse::<Chord>().is_ok_and(|l| Shortcut::read(spec, l).is_ok())
 }
 
 /// The shortcut `cmd` answers to now.

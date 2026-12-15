@@ -48,6 +48,19 @@ pub struct AppDef {
     /// with a `titleKey`, and knowing every one ([`AppDef::check`]). The tray reads it after each
     /// turn, so a language change ([`set_locale`](AppDef::set_locale)) reaches the menu.
     pub tray_text: Option<fn(&str) -> Option<String>>,
+    /// The theme the app paints in while the user has picked none: a registered theme's id
+    /// (the app's own registered by [`register_themes`](AppDef::register_themes)). Settings ›
+    /// Appearance shows it as the one picked. `None` is the shell's
+    /// [`themes::DEFAULT`](sleipnir_ui::themes::DEFAULT).
+    pub default_theme: Option<&'static str>,
+    /// Registers the app's own themes ([`themes::register`](sleipnir_ui::themes::register)),
+    /// and may run more than once. [`AppDef::check`] calls it first (as do [`App::new`] and
+    /// [`run`](crate::run), through it), so they exist in every path, an app's unit test included.
+    pub register_themes: Option<fn()>,
+    /// The keys this app ships for shell commands in place of the shell's: (command id, key spec
+    /// as a command's `keybind` takes it, `"none"` for no keys). A user's own shortcut still
+    /// wins. Empty keeps every shell default.
+    pub shortcut_defaults: &'static [(&'static str, &'static str)],
 }
 
 /// A Settings page of the app. Draw its rows with [`settings::widgets`](crate::settings::widgets)
@@ -98,6 +111,18 @@ impl AppDef {
         self.config.get().window()
     }
 
+    /// The theme the app paints in while the user has picked none:
+    /// [`default_theme`](AppDef::default_theme), else the shell's.
+    pub fn theme_default(&self) -> &'static str {
+        self.default_theme.unwrap_or(sleipnir_ui::themes::DEFAULT)
+    }
+
+    /// The key spec this app ships for command `id`, when [`shortcut_defaults`](AppDef::shortcut_defaults)
+    /// replaces the command's own.
+    pub fn shortcut_default(&self, id: &str) -> Option<&'static str> {
+        self.shortcut_defaults.iter().find(|(cmd, _)| *cmd == id).map(|(_, spec)| *spec)
+    }
+
     /// Stops the app, with a message, when it can't be mounted: a config the shell can't read
     /// (`sleipnir.json: …`), a tray menu item running a command neither the shell nor the app
     /// registers, a `tray` without [`tray_icon`](AppDef::tray_icon) or the other way round, an
@@ -112,6 +137,23 @@ impl AppDef {
     ///
     /// On each of those.
     pub fn check(&self) {
+        if let Some(register) = self.register_themes {
+            register();
+        }
+        if let Some(id) = self.default_theme {
+            assert!(
+                sleipnir_ui::themes::all().iter().any(|t| t.id == id),
+                "AppDef.default_theme {id:?} is no registered theme: register it in AppDef.register_themes"
+            );
+        }
+        if !self.shortcut_defaults.is_empty() {
+            // Plugin commands aren't known before plugins load, so an app can't rebind one here.
+            let kernel = crate::kernel::build(self);
+            for (id, spec) in self.shortcut_defaults {
+                assert!(kernel.commands.get(id).is_some(), "AppDef.shortcut_defaults: {id:?} is no command of the shell or the app");
+                assert!(crate::keymap::readable(spec), "AppDef.shortcut_defaults: {id:?} gets {spec:?}, which is no shortcut");
+            }
+        }
         let config = self.config.get();
         match (&config.tray, self.tray_icon) {
             (Some(_), None) => panic!("sleipnir.json: there is a \"tray\" but no icon for it: set AppDef.tray_icon"),

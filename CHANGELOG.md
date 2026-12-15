@@ -32,6 +32,11 @@ anything; [ROADMAP.md](ROADMAP.md) says what each version brings.
 - **`sleipnir-terminal`**: `TerminalView::palette(Option<TermPalette>)`, an app's terminal
   colours (the sixteen, ground, text, cursor and selection) in place of the built-in look, and
   `Command::Clear`, which drops the scrollback, erases the screen and sends the program Ctrl-L.
+- **`sleipnir-shell`**: `AppDef::default_theme` (with `register_themes` for an app's own
+  themes), what an app paints in until the user picks a theme, and
+  `AppDef::shortcut_defaults`, the keys an app ships for shell commands in place of the
+  shell's. Every `AppDef` now names the three (`None`, `None`, `&[]` keep today's behaviour).
+  Flockr opens the palette with ⌘⇧P and the leader's P only, leaving ⌘K free.
 
 ## [0.1.0] - 2026-12-14
 

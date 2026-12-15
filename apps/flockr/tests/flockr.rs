@@ -113,6 +113,16 @@ fn flockr_new_tab_is_in_the_palette_titled_from_its_own_strings() {
     assert!(has_text(&rt, "New Tab"), "{:?}", texts(&rt));
 }
 
+/// ⌘K is the terminal's (clear), so it no longer opens the palette: Flockr ships the palette on
+/// mod+shift+p and the leader's p alone.
+#[test]
+fn flockr_mod_k_leaves_the_palette_closed() {
+    let mut rt = flockr();
+    press(&mut rt, Key::Command('k'), primary());
+    assert!(!shown(&rt, "palette"), "{:?}", texts(&rt));
+    assert_eq!(sleipnir_shell::keymap::spec(&rt.state, "palette.open").as_deref(), Some("mod+shift+p, leader p"));
+}
+
 #[test]
 fn flockr_mod_comma_opens_its_settings_window_and_leaves_the_terminal() {
     let mut rt = flockr();
