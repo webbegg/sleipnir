@@ -50,6 +50,8 @@ fn run(dir: &Path, args: &[&str]) -> std::process::Output {
         .args(args)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        // Plain git, as an agent runs it: the index test's control relies on it.
+        .env_remove("GIT_OPTIONAL_LOCKS")
         .output()
         .unwrap()
 }
